@@ -31,7 +31,8 @@ RULES = [
     ("Punk", r"punk|hardcore\b|emo\b|oi!"),
     ("Electronic", r"electronic|electro|house|techno|trance|edm|dubstep|"
                    r"drum and bass|jungle|trip hop|downtempo|ambient|synth|idm|breakbeat"),
-    ("R&B/Soul", r"r&b|rnb|rhythm and blues|soul|funk|motown|new jack swing"),
+    # no "/" in category names: Jellyfin drops genres containing one
+    ("R&B", r"r&b|rnb|rhythm and blues|soul|funk|motown|new jack swing"),
     ("Reggae", r"reggae|dancehall|ska\b|dub\b|rocksteady"),
     ("Jazz", r"jazz|bebop|swing|bossa nova"),
     ("Blues", r"blues"),
