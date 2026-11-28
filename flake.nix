@@ -9,10 +9,10 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
-    # Pin to a tagged release. v0.55 (May 2026) switched config to Lua, which
-    # breaks the `settings = { … }` attrset in our Hyprland HM module — stay
-    # on v0.53 until that module is rewritten.
-    hyprland.url = "github:hyprwm/Hyprland?ref=v0.53.0";
+    # Pin to a tagged release. 0.57 dropped hyprlang (hyprland.conf); the HM
+    # module writes hyprland.lua. Bump to recent releases only: hyprland.cachix
+    # keeps just the current release line, older pins build from source.
+    hyprland.url = "github:hyprwm/Hyprland?ref=v0.57.2";
 
     nixarr.url = "github:rasmus-kirk/nixarr";
 

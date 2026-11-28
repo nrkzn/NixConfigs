@@ -31,7 +31,7 @@
     };
 
     # The flake's Hyprland isn't in cache.nixos.org. Cachix only keeps recent
-    # releases, so an old pin (v0.53 as of Nov 2026) still builds from source.
+    # releases, so a pin that falls behind builds from source again.
     nix.settings = {
       extra-substituters = ["https://hyprland.cachix.org"];
       extra-trusted-public-keys = ["hyprland.cachix.org-1:a7pgxzMz7+chwVL3/pzj6jIBMioiJM7ypFP8PwtkuGc="];
