@@ -80,8 +80,8 @@
         local browser     = "firefox"
         local fileManager = "thunar"
 
+        -- waybar isn't here: it runs as a systemd user service (waybar.nix)
         hl.on("hyprland.start", function()
-          hl.exec_cmd("waybar")
           hl.exec_cmd("hyprpaper")
           hl.exec_cmd("mako")
           hl.exec_cmd("nm-applet --indicator")
