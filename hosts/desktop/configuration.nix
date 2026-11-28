@@ -35,15 +35,6 @@
     };
   };
 
-  # Dual boot with Windows: systemd-boot stays on the Windows ESP (only 100 MB,
-  # mounted at /efi) and kernels/initrds go on a separate XBOOTLDR partition
-  # at /boot. Both mounts come from the generated hardware-configuration.nix.
-  boot.loader.efi.efiSysMountPoint = "/efi";
-  boot.loader.systemd-boot.xbootldrMountPoint = "/boot";
-
-  # Windows keeps the RTC in local time; drop this once Windows is gone.
-  time.hardwareClockInLocalTime = true;
-
   time.timeZone = "Europe/Berlin";
   console.keyMap = "de";
   # English UI, German formats (dates, numbers, units, paper size).
