@@ -19,13 +19,16 @@
       mpv
       vlc
       thunderbird
-      libreoffice-fresh
+      libreoffice
       gimp
       obs-studio
       spotify
-      xfce.thunar
+      thunar
       file-roller
       zathura
+      freecad
+      prismlauncher
+      godot
     ];
   };
 }

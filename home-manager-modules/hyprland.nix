@@ -12,9 +12,11 @@
   config = lib.mkIf config.myHomeManager.hyprland.enable {
     wayland.windowManager.hyprland = {
       enable = true;
-      package = inputs.hyprland.packages.${pkgs.system}.hyprland;
+      package = inputs.hyprland.packages.${pkgs.stdenv.hostPlatform.system}.hyprland;
       xwayland.enable = true;
       systemd.enable = true;
+      # `settings` below is a hyprlang attrset; the Lua config type needs a rewrite.
+      configType = "hyprlang";
 
       settings = {
         "$mod" = "SUPER";
@@ -23,7 +25,9 @@
         "$browser" = "firefox";
         "$fileManager" = "thunar";
 
-        monitor = [",preferred,auto,1"];
+        # highrr picks the highest refresh rate (165 Hz on the LG UltraGears).
+        # Replace with per-connector lines from `hyprctl monitors` to fix the layout.
+        monitor = [",highrr,auto,1"];
 
         exec-once = [
           "waybar"
@@ -39,7 +43,7 @@
         ];
 
         input = {
-          kb_layout = "us";
+          kb_layout = "de";
           follow_mouse = 1;
           sensitivity = 0;
           touchpad.natural_scroll = true;
@@ -152,7 +156,7 @@
     home.packages = with pkgs; [
       hyprpaper
       mako
-      rofi-wayland
+      rofi
       grim
       slurp
       wl-clipboard

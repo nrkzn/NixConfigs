@@ -16,19 +16,12 @@
     hardware.graphics = {
       enable = true;
       enable32Bit = true;
+      # Vulkan is Mesa's RADV, enabled by default (amdvlk was removed from nixpkgs).
       extraPackages = with pkgs; [
         rocmPackages.clr.icd
-        amdvlk
         libva
         libvdpau-va-gl
       ];
-      extraPackages32 = with pkgs.pkgsi686Linux; [
-        amdvlk
-      ];
-    };
-
-    environment.sessionVariables = {
-      AMD_VULKAN_ICD = "RADV";  # Mesa's open Vulkan, generally faster than amdvlk
     };
   };
 }

@@ -70,6 +70,9 @@
           nixosModules
           ++ [
             ./hosts/desktop/configuration.nix
+            # Unused here, but nixos-modules/nixarr.nix sets `nixarr.*` and the
+            # option has to exist for the desktop to evaluate.
+            nixarr.nixosModules.default
             home-manager.nixosModules.home-manager
             {
               home-manager.useGlobalPkgs = true;
