@@ -419,6 +419,14 @@ in {
         set -u
         NETNS="${cfg.vpn.portForward.netns}"
         MAX_AGE=420
+        # A failed wg-up leaves wg.service "failed" and Transmission stopped
+        # with it; retry instead of skipping, or the tunnel stays down for good.
+        if systemctl is-failed --quiet wg.service; then
+          echo "wg.service failed — restarting it and the services bound to it"
+          systemctl reset-failed wg.service
+          systemctl restart wg.service && systemctl start transmission.service protonvpn-natpmp.service
+          exit 0
+        fi
         systemctl is-active --quiet wg.service || exit 0
         now=$(date +%s)
         # Give a freshly (re)started tunnel time for its first handshake.
