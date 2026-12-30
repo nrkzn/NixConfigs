@@ -142,6 +142,13 @@
           ];
       };
 
+      # RAM-only netboot installer with root SSH, for remote installs with
+      # nixos-anywhere on machines that can't kexec (see README.md).
+      installer = nixpkgs.lib.nixosSystem {
+        inherit system;
+        modules = [./hosts/installer/configuration.nix];
+      };
+
       # Hostname aliases, so `nixos-rebuild --flake .` (no #name) picks the
       # right config on each machine — it looks up the current hostname.
       blackeye = self.nixosConfigurations.desktop;

@@ -215,6 +215,11 @@
 
   time.timeZone = "America/New_York";
 
+  # Login is key-only (myNixOS.ssh), so the key is the only gate; sudo
+  # doesn't ask for a password. Lets the box be installed and managed fully
+  # remotely without ever typing a password on it.
+  security.sudo.wheelNeedsPassword = false;
+
   # Only SSH is open globally (myNixOS.ssh); the NAS module opens Samba to
   # the LAN subnet only.
   networking.firewall.allowedTCPPorts = [];

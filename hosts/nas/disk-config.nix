@@ -7,7 +7,7 @@
   #
   # DISKO ERASES THIS DISK. A by-id name of the eMMC means it can never pick
   # one of the NVMe or SATA drives by mistake.
-  emmc = "/dev/disk/by-id/mmc-REPLACE_ME";
+  emmc = "/dev/disk/by-id/mmc-AKL11X_0x5b6f01dd";
 in {
   # This file also defines the `/` and `/boot` mounts, so generate the
   # hardware config without them: `nixos-generate-config --no-filesystems`

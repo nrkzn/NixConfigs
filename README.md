@@ -242,7 +242,8 @@ machine still boots and you can SSH in to fix it.
 
 ### Installing NixOS on the N2's eMMC
 
-The N2 ships booting Unraid from a USB stick; the eMMC is unused. The eMMC's
+This N2 came with Unraid installed on the eMMC itself (GRUB on the ESP,
+Unraid on a ZFS partition); installing NixOS replaces it. The eMMC's
 partitions are declared in [hosts/nas/disk-config.nix](hosts/nas/disk-config.nix)
 (disko), so both install paths below partition it the same way: a 1 GiB
 `/boot` and the rest as `/`, with no swap partition (the config uses zram,
@@ -254,58 +255,59 @@ The build refuses to run until it is set.
 
 #### Remote install from Unraid (nixos-anywhere)
 
-Run from holodeck (any Linux machine with Nix works). nixos-anywhere logs in
-to Unraid as root, switches the N2 into a NixOS installer in RAM (`kexec`),
-partitions the eMMC with disko and installs the `nas` config.
+Unraid's kernel can't `kexec`, so nixos-anywhere can't switch it into an
+installer by itself. Instead, Unraid's own GRUB boots a NixOS netboot
+installer ([hosts/installer](hosts/installer/configuration.nix)) that runs
+entirely from RAM, gets an address by DHCP and accepts root SSH with the
+desktop key. nixos-anywhere then partitions the eMMC and installs. Run the
+build and install steps from holodeck (or any Linux machine with Nix).
 
-1. In the Unraid web UI: *Settings → Management Access → Use SSH*: Yes. From
-   holodeck, copy your key over (the password is Unraid's root password) and
-   check the kernel supports kexec:
+1. Unraid: enable SSH (*Settings → Management Access*), add your key, and set
+   `emmc` in `disk-config.nix` to the `mmc-...` link that points at
+   `mmcblk0` itself (`ls -l /dev/disk/by-id/ | grep mmcblk0`).
+2. Build the installer and copy its kernel and initrd next to Unraid's
+   (Unraid's `/boot` is the ZFS dataset `flash/boot`, which GRUB reads):
    ```
-   ssh-copy-id root@<unraid-ip>
-   ssh root@<unraid-ip> 'ls /sys/kernel/kexec_loaded'
+   nix build path:/etc/nixos#nixosConfigurations.installer.config.system.build.{kernel,netbootRamdisk,netbootIpxeScript}
+   ssh root@<unraid-ip> mkdir -p /boot/nixos-installer
+   scp result/bzImage result-1/initrd root@<unraid-ip>:/boot/nixos-installer/
+   cat result-2/netboot.ipxe   # the kernel command line (init=...) to copy
    ```
-   If the second command says *No such file or directory*, Unraid's kernel
-   can't kexec. Use the USB install below instead.
-2. Find the eMMC's by-id name: the `mmc-...` link pointing at `mmcblk0`
-   itself, not at `mmcblk0p1`, `mmcblk0boot0` or `mmcblk0boot1`:
+3. On Unraid, add a GRUB entry above the Unraid ones in `/boot/grub/grub.cfg`,
+   using the `init=...` line from `netboot.ipxe`, and make it the default:
    ```
-   ssh root@<unraid-ip> 'ls -l /dev/disk/by-id/ | grep mmcblk0'
+   menuentry 'NixOS installer' {
+     linux /boot@/nixos-installer/bzImage init=/nix/store/...-nixos-system-nixos-installer-.../init initrd=initrd panic=30 ...
+     initrd /boot@/nixos-installer/initrd
+   }
    ```
-   Set `emmc` in [hosts/nas/disk-config.nix](hosts/nas/disk-config.nix) to
-   `/dev/disk/by-id/<that name>`. Commit and push it, and pull it into
-   holodeck's `/etc/nixos`.
-3. Install. `--no-reboot` keeps the installer running so you can finish up.
-   The N2 keeps Unraid's IP address until it reboots into NixOS.
+   Reboot. The N2 comes back at its Unraid address (DHCP, same MAC) as
+   `nixos-installer`; drop the old host key with `ssh-keygen -R <ip>`.
+4. Install. `--phases disko,install` skips the kexec step; `--no-reboot` keeps
+   the installer running so you can finish up:
    ```
-   cd /etc/nixos
    nix run github:nix-community/nixos-anywhere -- \
      --flake path:/etc/nixos#nas \
+     --phases disko,install \
      --generate-hardware-config nixos-generate-config /etc/nixos/hosts/nas/hardware-configuration.nix \
      --no-reboot \
-     root@<unraid-ip>
+     root@<ip>
    ```
-4. Still in the installer: put the repo and the generated hardware file on the
-   new system, set the user's password, then reboot. The installer has a new
-   SSH host key, so drop Unraid's from `known_hosts` first:
+5. Still in the installer: put the repo and the generated hardware file on the
+   new system, check the firmware boot order, then reboot:
    ```
-   ssh-keygen -R <unraid-ip>
-   ssh root@<unraid-ip> 'nix-shell -p git --run "git clone https://github.com/nrkzn/NixConfigs.git /mnt/etc/nixos"'
-   scp /etc/nixos/hosts/nas/hardware-configuration.nix root@<unraid-ip>:/mnt/etc/nixos/hosts/nas/
-   ssh -t root@<unraid-ip> "nixos-enter --root /mnt -c 'passwd nathan; chown -R nathan:users /etc/nixos'"
-   ssh root@<unraid-ip> reboot
+   ssh root@<ip> 'git clone https://github.com/nrkzn/NixConfigs.git /mnt/etc/nixos'
+   scp /etc/nixos/hosts/nas/hardware-configuration.nix root@<ip>:/mnt/etc/nixos/hosts/nas/
+   ssh root@<ip> "nixos-enter --root /mnt -c 'chown -R nathan:users /etc/nixos'"
+   ssh root@<ip> efibootmgr   # Linux Boot Manager must be first in BootOrder
+   ssh root@<ip> reboot
    ```
-   Without the password, `nathan` can log in over SSH but can't use `sudo`.
-5. The installer makes *Linux Boot Manager* the first boot entry, so the N2
-   should come up as `cargo` at 10.1.1.6. If it boots Unraid again, the
-   firmware prefers USB: pull the Unraid stick and power-cycle it. Log in
-   from the desktop (its key is the one in `users.nix`): `ssh nathan@10.1.1.6`.
-   From then on, rebuild as on the other hosts
+   `nathan` needs no password: SSH is key-only and sudo on cargo doesn't ask.
+6. The N2 comes up as `cargo` at 10.1.1.6: `ssh nathan@10.1.1.6`. From then
+   on, rebuild as on the other hosts
    (`sudo nixos-rebuild switch --flake path:/etc/nixos`).
 
 If the N2 doesn't come back, you need a screen on its HDMI port to see why.
-The Unraid stick is untouched, so removing NixOS's boot entry (or picking the
-stick in the boot menu) gets you back to Unraid.
 
 #### Install from a USB stick
 
