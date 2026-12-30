@@ -12,8 +12,12 @@
   # be), a third NVMe slot = M.2-to-6x-SATA adapter for the HDD array (later).
   # The other slots are empty.
   #
-  # Generated on the machine and gitignored, like on the other hosts.
-  imports = [./hardware-configuration.nix];
+  imports = [
+    # Generated on the machine (with --no-filesystems) and gitignored.
+    ./hardware-configuration.nix
+    # eMMC partitions and the / and /boot mounts (disko).
+    ./disk-config.nix
+  ];
 
   # --------------------------------------------------------------------------
   # eMMC system disk (/dev/mmcblk0). Make sure the eMMC driver is in the
@@ -22,11 +26,9 @@
   # --------------------------------------------------------------------------
   boot.initrd.availableKernelModules = ["sdhci_pci" "mmc_block" "nvme" "ahci"];
 
-  # eMMC wears out with writes, and is slow at them: no atime updates, no
-  # swap partition on it (compressed swap in RAM instead), weekly TRIM.
-  # The generated hardware-configuration.nix sets the root device; this list
-  # merges with it.
-  fileSystems."/".options = ["noatime"];
+  # eMMC wears out with writes, and is slow at them: no swap partition on it
+  # (compressed swap in RAM instead), weekly TRIM. `/` is mounted noatime
+  # (disk-config.nix).
   zramSwap.enable = true;
   services.fstrim.enable = true;
 

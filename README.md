@@ -19,6 +19,7 @@ way Vimjoyer's NixOS YouTube series recommends.
 │       └── hardware-configuration.nix
 │   └── nas/                        # headless NAS (btrfs mirror + mergerfs + Samba)
 │       ├── configuration.nix
+│       ├── disk-config.nix         # eMMC partitions (disko)
 │       ├── home.nix
 │       └── hardware-configuration.nix
 ├── nixos-modules/                  # reusable system modules
@@ -107,6 +108,7 @@ home-manager switch --flake .#nathan@desktop
 - `hyprland` — official flake (used by desktop)
 - `nixarr` — `rasmus-kirk/nixarr` (used by mediaserver)
 - `sops-nix` — encrypted secrets (used by mediaserver; recipients in `.sops.yaml`)
+- `disko` — declarative partitioning (used by the NAS's eMMC)
 
 ## TRaSH-Guides followup
 
@@ -240,45 +242,101 @@ machine still boots and you can SSH in to fix it.
 
 ### Installing NixOS on the N2's eMMC
 
-The N2 ships booting Unraid from a USB stick; the eMMC is unused. You need
-an HDMI screen, a USB keyboard and a wired connection to the LAN.
+The N2 ships booting Unraid from a USB stick; the eMMC is unused. The eMMC's
+partitions are declared in [hosts/nas/disk-config.nix](hosts/nas/disk-config.nix)
+(disko), so both install paths below partition it the same way: a 1 GiB
+`/boot` and the rest as `/`, with no swap partition (the config uses zram,
+which spares the eMMC).
+
+**disko erases the disk named in `disk-config.nix`.** It must be the eMMC's
+`/dev/disk/by-id/mmc-...` name, so it can never hit an NVMe or SATA drive.
+The build refuses to run until it is set.
+
+#### Remote install from Unraid (nixos-anywhere)
+
+Run from holodeck (any Linux machine with Nix works). nixos-anywhere logs in
+to Unraid as root, switches the N2 into a NixOS installer in RAM (`kexec`),
+partitions the eMMC with disko and installs the `nas` config.
+
+1. In the Unraid web UI: *Settings → Management Access → Use SSH*: Yes. From
+   holodeck, copy your key over (the password is Unraid's root password) and
+   check the kernel supports kexec:
+   ```
+   ssh-copy-id root@<unraid-ip>
+   ssh root@<unraid-ip> 'ls /sys/kernel/kexec_loaded'
+   ```
+   If the second command says *No such file or directory*, Unraid's kernel
+   can't kexec. Use the USB install below instead.
+2. Find the eMMC's by-id name: the `mmc-...` link pointing at `mmcblk0`
+   itself, not at `mmcblk0p1`, `mmcblk0boot0` or `mmcblk0boot1`:
+   ```
+   ssh root@<unraid-ip> 'ls -l /dev/disk/by-id/ | grep mmcblk0'
+   ```
+   Set `emmc` in [hosts/nas/disk-config.nix](hosts/nas/disk-config.nix) to
+   `/dev/disk/by-id/<that name>`. Commit and push it, and pull it into
+   holodeck's `/etc/nixos`.
+3. Install. `--no-reboot` keeps the installer running so you can finish up.
+   The N2 keeps Unraid's IP address until it reboots into NixOS.
+   ```
+   cd /etc/nixos
+   nix run github:nix-community/nixos-anywhere -- \
+     --flake path:/etc/nixos#nas \
+     --generate-hardware-config nixos-generate-config /etc/nixos/hosts/nas/hardware-configuration.nix \
+     --no-reboot \
+     root@<unraid-ip>
+   ```
+4. Still in the installer: put the repo and the generated hardware file on the
+   new system, set the user's password, then reboot. The installer has a new
+   SSH host key, so drop Unraid's from `known_hosts` first:
+   ```
+   ssh-keygen -R <unraid-ip>
+   ssh root@<unraid-ip> 'nix-shell -p git --run "git clone https://github.com/nrkzn/NixConfigs.git /mnt/etc/nixos"'
+   scp /etc/nixos/hosts/nas/hardware-configuration.nix root@<unraid-ip>:/mnt/etc/nixos/hosts/nas/
+   ssh -t root@<unraid-ip> "nixos-enter --root /mnt -c 'passwd nathan; chown -R nathan:users /etc/nixos'"
+   ssh root@<unraid-ip> reboot
+   ```
+   Without the password, `nathan` can log in over SSH but can't use `sudo`.
+5. The installer makes *Linux Boot Manager* the first boot entry, so the N2
+   should come up as `cargo` at 10.1.1.6. If it boots Unraid again, the
+   firmware prefers USB: pull the Unraid stick and power-cycle it. Log in
+   from the desktop (its key is the one in `users.nix`): `ssh nathan@10.1.1.6`.
+   From then on, rebuild as on the other hosts
+   (`sudo nixos-rebuild switch --flake path:/etc/nixos`).
+
+If the N2 doesn't come back, you need a screen on its HDMI port to see why.
+The Unraid stick is untouched, so removing NixOS's boot entry (or picking the
+stick in the boot menu) gets you back to Unraid.
+
+#### Install from a USB stick
+
+Needs an HDMI screen, a USB keyboard and a wired LAN connection.
 
 1. Write the NixOS **minimal** ISO (x86_64) to a USB stick. Pull the Unraid
    stick out of the N2 so it can't boot first.
 2. Boot the N2 from the NixOS stick: enter the firmware setup (usually `Del`)
    or the boot menu (usually `F7`). In setup, disable Secure Boot (systemd-boot
    isn't signed) and make sure eMMC isn't disabled.
-3. Find the eMMC. It is `mmcblk0` (about 116 GiB). Ignore `mmcblk0boot0`,
-   `mmcblk0boot1` and `mmcblk0rpmb`, which are hardware partitions. Leave
-   every `nvme*`/`sd*` disk alone; those are the array.
-   ```
-   lsblk -o NAME,SIZE,MODEL
-   ```
-4. Partition and format the eMMC. **This erases it.**
+3. Fetch this repo and find the eMMC's by-id name, as in step 2 above
+   (`ls -l /dev/disk/by-id/ | grep mmcblk0`). Set `emmc` in
+   `hosts/nas/disk-config.nix` to it:
    ```
    sudo -i
-   wipefs -a /dev/mmcblk0
-   parted /dev/mmcblk0 -- mklabel gpt
-   parted /dev/mmcblk0 -- mkpart ESP fat32 1MiB 1GiB
-   parted /dev/mmcblk0 -- set 1 esp on
-   parted /dev/mmcblk0 -- mkpart root ext4 1GiB 100%
-   mkfs.fat -F 32 -n boot /dev/mmcblk0p1
-   mkfs.ext4 -L nixos /dev/mmcblk0p2
-   mount -o noatime /dev/disk/by-label/nixos /mnt
-   mkdir -p /mnt/boot
-   mount -o umask=077 /dev/disk/by-label/boot /mnt/boot
-   ```
-   No swap partition: the config uses zram, which spares the eMMC.
-5. Fetch this repo and generate the hardware file into it:
-   ```
    nix-shell -p git
-   git clone https://github.com/nrkzn/NixConfigs.git /mnt/etc/nixos
-   nixos-generate-config --root /mnt --show-hardware-config \
+   git clone https://github.com/nrkzn/NixConfigs.git /tmp/NixConfigs
+   nano /tmp/NixConfigs/hosts/nas/disk-config.nix
+   ```
+4. Partition, format and mount the eMMC. **This erases it.**
+   ```
+   nix --experimental-features "nix-command flakes" run github:nix-community/disko/latest -- \
+     --mode destroy,format,mount /tmp/NixConfigs/hosts/nas/disk-config.nix
+   ```
+5. Move the repo onto the new system and generate the hardware file. Leave
+   out filesystems; disko defines them:
+   ```
+   mkdir -p /mnt/etc && mv /tmp/NixConfigs /mnt/etc/nixos
+   nixos-generate-config --root /mnt --no-filesystems --show-hardware-config \
      > /mnt/etc/nixos/hosts/nas/hardware-configuration.nix
    ```
-   Check that the generated file has `/` on `by-uuid` of `mmcblk0p2` and
-   `/boot` on `mmcblk0p1`. If you already formatted array disks and they are
-   mounted, delete their entries from it; the host config mounts them by label.
 6. Install, then set the user's password:
    ```
    nixos-install --flake path:/mnt/etc/nixos#nas
@@ -287,8 +345,8 @@ an HDMI screen, a USB keyboard and a wired connection to the LAN.
    ```
 7. Remove the USB stick and reboot. If the N2 doesn't find the eMMC, choose
    *Linux Boot Manager* (or the eMMC) as the first boot entry in the firmware.
-   It comes up at 10.1.1.6: `ssh nathan@10.1.1.6`. From then on, rebuild as
-   on the other hosts (`sudo nixos-rebuild switch --flake path:/etc/nixos`).
+   It comes up at 10.1.1.6: `ssh nathan@10.1.1.6`. Commit and push the
+   `disk-config.nix` change from there.
 
 ### Setting up the drives
 

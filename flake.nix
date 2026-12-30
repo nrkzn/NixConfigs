@@ -20,6 +20,12 @@
       url = "github:Mic92/sops-nix";
       inputs.nixpkgs.follows = "nixpkgs";
     };
+
+    # Declarative partitioning (used by the NAS, for nixos-anywhere installs)
+    disko = {
+      url = "github:nix-community/disko";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
   };
 
   outputs = inputs @ {
@@ -29,6 +35,7 @@
     hyprland,
     nixarr,
     sops-nix,
+    disko,
     ...
   }: let
     system = "x86_64-linux";
@@ -117,6 +124,7 @@
           nixosModules
           ++ [
             ./hosts/nas/configuration.nix
+            disko.nixosModules.disko
             # Unused, but needed for nixos-modules/nixarr.nix to evaluate
             # (same as on the desktop).
             nixarr.nixosModules.default
