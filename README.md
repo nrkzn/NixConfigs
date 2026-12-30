@@ -1,6 +1,6 @@
 # NixConfigs
 
-A flake-based NixOS + home-manager configuration for two hosts, laid out the
+A flake-based NixOS + home-manager configuration for three hosts, laid out the
 way Vimjoyer's NixOS YouTube series recommends.
 
 ## Layout
@@ -13,7 +13,11 @@ way Vimjoyer's NixOS YouTube series recommends.
 │   │   ├── configuration.nix       # picks which nixos-modules to enable
 │   │   ├── home.nix                # picks which home-manager-modules to enable
 │   │   └── hardware-configuration.nix
-│   └── mediaserver/                # headless Nixarr media server
+│   ├── mediaserver/                # headless Nixarr media server
+│       ├── configuration.nix
+│       ├── home.nix
+│       └── hardware-configuration.nix
+│   └── nas/                        # headless NAS (btrfs mirror + mergerfs + Samba)
 │       ├── configuration.nix
 │       ├── home.nix
 │       └── hardware-configuration.nix
@@ -32,7 +36,8 @@ way Vimjoyer's NixOS YouTube series recommends.
 │   ├── virtualisation.nix          # docker + libvirt toggles
 │   ├── ssh.nix                     # OpenSSH (key-only)
 │   ├── server-base.nix             # headless server baseline
-│   └── nixarr.nix                  # Jellyfin + *arr stack + Transmission
+│   ├── nixarr.nix                  # Jellyfin + *arr stack + Transmission
+│   └── nas.nix                     # Samba shares, mergerfs HDD pool + SSD cache
 └── home-manager-modules/           # reusable home modules
     ├── core.nix                    # XDG + CLI tools
     ├── git.nix                     # git + gh
@@ -70,7 +75,7 @@ features by flipping those switches in `hosts/<host>/configuration.nix` and
 4. Build and switch. Always use `path:` — it reads the repo from disk, so the
    ignored per-machine files are included (a plain `--flake /etc/nixos`
    would only see git-tracked files and miss them). The flake has an entry
-   per hostname (`blackeye`, `holodeck`), so no `#name` is needed:
+   per hostname (`blackeye`, `holodeck`, `cargo`), so no `#name` is needed:
    ```
    sudo nixos-rebuild switch --flake path:/etc/nixos
    ```
@@ -206,6 +211,183 @@ for. After first boot, in Jellyfin → Dashboard → Playback → Transcoding:
 Most x265/HEVC content in your library will hardware-decode but CPU-encode.
 For a small library this is fine; for many simultaneous remote streams,
 consider direct-play presets per device instead of transcoding.
+
+## NAS (cargo)
+
+A LincPlus LincStation N2 at **10.1.1.6**. NixOS runs from the built-in
+128 GB eMMC. [hosts/nas/configuration.nix](hosts/nas/configuration.nix)
+enables [nixos-modules/nas.nix](nixos-modules/nas.nix).
+
+| Drive | Mounted at | Shares |
+| --- | --- | --- |
+| 2x NVMe, btrfs RAID 1 (label `mirror`) | `/data/mirror` | `files` |
+| SATA SSD, ext4 (label `cache`) | `/mnt/cache` | `scratch` |
+| Later: 6x HDD on an M.2-to-6x-SATA adapter | `/data/pool` | see *Adding the HDD array* |
+
+- **The mirror** keeps every block on both NVMe drives, with checksums. A
+  monthly scrub repairs a bad copy from the good one.
+- **Snapshots:** btrbk snapshots `files` every Sunday at 04:00 and keeps the
+  last 4, in the mirror's `backups` subvolume (see *NVMe snapshots*).
+- **`scratch`** has no redundancy. Use it for things you can lose.
+- **Samba** serves the shares over SMB3, only to 10.1.1.0/24. Windows finds
+  the NAS under *Network* through wsdd.
+- **smartd** runs a short self-test every day and a long one every Saturday.
+  It skips spun-down HDDs rather than waking them.
+
+Samba refuses to start while any share's drive is missing, so nothing gets
+written to the eMMC by mistake. The drives are mounted `nofail`, so the
+machine still boots and you can SSH in to fix it.
+
+### Installing NixOS on the N2's eMMC
+
+The N2 ships booting Unraid from a USB stick; the eMMC is unused. You need
+an HDMI screen, a USB keyboard and a wired connection to the LAN.
+
+1. Write the NixOS **minimal** ISO (x86_64) to a USB stick. Pull the Unraid
+   stick out of the N2 so it can't boot first.
+2. Boot the N2 from the NixOS stick: enter the firmware setup (usually `Del`)
+   or the boot menu (usually `F7`). In setup, disable Secure Boot (systemd-boot
+   isn't signed) and make sure eMMC isn't disabled.
+3. Find the eMMC. It is `mmcblk0` (about 116 GiB). Ignore `mmcblk0boot0`,
+   `mmcblk0boot1` and `mmcblk0rpmb`, which are hardware partitions. Leave
+   every `nvme*`/`sd*` disk alone; those are the array.
+   ```
+   lsblk -o NAME,SIZE,MODEL
+   ```
+4. Partition and format the eMMC. **This erases it.**
+   ```
+   sudo -i
+   wipefs -a /dev/mmcblk0
+   parted /dev/mmcblk0 -- mklabel gpt
+   parted /dev/mmcblk0 -- mkpart ESP fat32 1MiB 1GiB
+   parted /dev/mmcblk0 -- set 1 esp on
+   parted /dev/mmcblk0 -- mkpart root ext4 1GiB 100%
+   mkfs.fat -F 32 -n boot /dev/mmcblk0p1
+   mkfs.ext4 -L nixos /dev/mmcblk0p2
+   mount -o noatime /dev/disk/by-label/nixos /mnt
+   mkdir -p /mnt/boot
+   mount -o umask=077 /dev/disk/by-label/boot /mnt/boot
+   ```
+   No swap partition: the config uses zram, which spares the eMMC.
+5. Fetch this repo and generate the hardware file into it:
+   ```
+   nix-shell -p git
+   git clone https://github.com/nrkzn/NixConfigs.git /mnt/etc/nixos
+   nixos-generate-config --root /mnt --show-hardware-config \
+     > /mnt/etc/nixos/hosts/nas/hardware-configuration.nix
+   ```
+   Check that the generated file has `/` on `by-uuid` of `mmcblk0p2` and
+   `/boot` on `mmcblk0p1`. If you already formatted array disks and they are
+   mounted, delete their entries from it; the host config mounts them by label.
+6. Install, then set the user's password:
+   ```
+   nixos-install --flake path:/mnt/etc/nixos#nas
+   nixos-enter --root /mnt -c 'passwd nathan'
+   nixos-enter --root /mnt -c 'chown -R nathan:users /etc/nixos'
+   ```
+7. Remove the USB stick and reboot. If the N2 doesn't find the eMMC, choose
+   *Linux Boot Manager* (or the eMMC) as the first boot entry in the firmware.
+   It comes up at 10.1.1.6: `ssh nathan@10.1.1.6`. From then on, rebuild as
+   on the other hosts (`sudo nixos-rebuild switch --flake path:/etc/nixos`).
+
+### Setting up the drives
+
+1. Install NixOS on the eMMC, as above.
+2. Find the drives by model and serial: `ls -l /dev/disk/by-id/`. Then format
+   them. **This erases them.**
+   ```
+   sudo mkfs.btrfs -L mirror -d raid1 -m raid1 \
+     /dev/disk/by-id/nvme-FIRST /dev/disk/by-id/nvme-SECOND
+   sudo mkfs.ext4 -m 0 -L cache /dev/disk/by-id/ata-THE_SSD
+   ```
+   Reboot, or run `sudo systemctl start data-mirror.mount mnt-cache.mount nas-share-dirs samba-smbd`.
+3. Give each user a Samba password. It is separate from the login password:
+   `sudo smbpasswd -a nathan`.
+4. Connect from a client: `\\10.1.1.6\files` on Windows, or
+   `smb://10.1.1.6/files` on macOS and Linux.
+
+### NVMe snapshots
+
+`files` and `backups` are btrfs subvolumes on the mirror, created at boot by
+`mirror-subvolumes.service`. Every Sunday at 04:00, btrbk takes a read-only
+snapshot of `files` into `/data/mirror/backups` and keeps the last 4.
+`backups` is root-only and isn't shared, and btrbk never snapshots it.
+
+Snapshots undo deletions and overwrites. They are not a backup: they live on
+the same filesystem, so losing the mirror loses them too.
+
+```
+sudo btrbk list snapshots
+sudo btrbk run                          # take a snapshot now
+sudo cp -a /data/mirror/backups/files.20261227T0400/some/file /data/mirror/files/some/
+```
+
+If `files` or `backups` already exists as a plain folder (for example from
+an earlier build), `mirror-subvolumes` stops with an error rather than touch
+it. Convert it by hand (shown for `files`):
+```
+sudo systemctl stop samba-smbd
+sudo mv /data/mirror/files /data/mirror/files.old
+sudo btrfs subvolume create /data/mirror/files
+sudo cp -a --reflink=always /data/mirror/files.old/. /data/mirror/files/
+sudo rm -rf /data/mirror/files.old
+sudo systemctl restart mirror-subvolumes nas-share-dirs samba-smbd
+```
+
+### A failed NVMe drive
+
+The mirror won't mount on its own with a drive missing, so Samba stays down.
+Mount it degraded, then swap in the new drive. Get the dead drive's devid
+from `btrfs filesystem show /data/mirror`.
+```
+sudo mount -o degraded,noatime /dev/disk/by-label/mirror /data/mirror
+sudo btrfs replace start <devid> /dev/disk/by-id/nvme-NEW /data/mirror
+sudo btrfs replace status /data/mirror
+sudo btrfs balance start -dconvert=raid1,soft -mconvert=raid1,soft /data/mirror
+```
+The balance turns any blocks written while degraded back into two copies.
+Then reboot, or run `sudo systemctl restart samba-smbd`.
+
+### Adding the HDD array
+
+The plan is six HDDs on an M.2-to-6x-SATA adapter in a free NVMe slot,
+pooled with mergerfs at `/data/pool`. The SATA SSD becomes the pool's write
+cache. The module already supports this; it is switched off until the drives
+exist.
+
+- **mergerfs** shows all the HDDs as one folder. Each file lives whole on one
+  disk, so disks can be of different sizes.
+- **No parity or mirroring.** A dead HDD loses every file stored on it. The
+  other disks' files are unaffected and stay readable. Keep anything you
+  can't lose on the NVMe mirror, or back it up elsewhere.
+- **The cache:** new files land on the SSD first. Every night at 02:00, files
+  not changed for 7 days move to the HDDs, keeping their path. Once the SSD
+  is under 50 GB free, new files go straight to the HDDs.
+- **HDDs spin down** after 30 minutes idle.
+
+To switch it on:
+
+1. Format each HDD:
+   ```
+   sudo mkfs.ext4 -m 0 -L data1 /dev/disk/by-id/ata-...     # ... up to data6
+   ```
+2. In [hosts/nas/configuration.nix](hosts/nas/configuration.nix), uncomment
+   `myNixOS.nas.array` and the HDD `fileSystems` entries. List only the disks
+   that are installed: the pool won't mount with one missing. You can start
+   with fewer and add more later.
+3. The `scratch` share lives on the SSD at `/mnt/cache/scratch`. Once the
+   SSD is the cache, the mover would carry it onto the HDDs. Point `scratch`
+   at `/data/pool/scratch` instead, or drop it, and add a `media` share at
+   `/data/pool/media`.
+4. Rebuild.
+
+Later changes:
+
+- **Another disk:** format it as `dataN`, add a `fileSystems` entry and
+  `dN = "/mnt/diskN";`, then rebuild. New files start landing on it.
+- **A failed disk:** its files are gone. Remove its entries from the config
+  and rebuild so the pool mounts again with the remaining disks. Add a
+  replacement as a new disk.
 
 ## Adding a new module
 

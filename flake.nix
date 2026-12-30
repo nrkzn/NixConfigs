@@ -1,5 +1,5 @@
 {
-  description = "Nathan's NixOS flake — desktop (Hyprland) + mediaserver (Nixarr), Vimjoyer-style layout";
+  description = "Nathan's NixOS flake — desktop (Hyprland) + mediaserver (Nixarr) + NAS, Vimjoyer-style layout";
 
   inputs = {
     nixpkgs.url = "github:nixos/nixpkgs?ref=nixos-unstable";
@@ -110,10 +110,35 @@
           ];
       };
 
+      nas = nixpkgs.lib.nixosSystem {
+        inherit system;
+        specialArgs = {inherit inputs;};
+        modules =
+          nixosModules
+          ++ [
+            ./hosts/nas/configuration.nix
+            # Unused, but needed for nixos-modules/nixarr.nix to evaluate
+            # (same as on the desktop).
+            nixarr.nixosModules.default
+            home-manager.nixosModules.home-manager
+            {
+              home-manager.useGlobalPkgs = true;
+              home-manager.useUserPackages = true;
+              home-manager.extraSpecialArgs = {inherit inputs;};
+              home-manager.users.nathan = {
+                imports =
+                  homeManagerModules
+                  ++ [./hosts/nas/home.nix];
+              };
+            }
+          ];
+      };
+
       # Hostname aliases, so `nixos-rebuild --flake .` (no #name) picks the
       # right config on each machine — it looks up the current hostname.
       blackeye = self.nixosConfigurations.desktop;
       holodeck = self.nixosConfigurations.mediaserver;
+      cargo = self.nixosConfigurations.nas;
     };
 
     # Standalone home configs (optional, for `home-manager switch --flake .#user@host`)
@@ -131,6 +156,13 @@
         modules =
           homeManagerModules
           ++ [./hosts/mediaserver/home.nix];
+      };
+      "nathan@nas" = home-manager.lib.homeManagerConfiguration {
+        inherit pkgs;
+        extraSpecialArgs = {inherit inputs;};
+        modules =
+          homeManagerModules
+          ++ [./hosts/nas/home.nix];
       };
     };
 
