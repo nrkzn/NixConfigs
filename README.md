@@ -309,7 +309,9 @@ build and install steps from holodeck (or any Linux machine with Nix).
    ssh root@<ip> efibootmgr   # Linux Boot Manager must be first in BootOrder
    ssh root@<ip> reboot
    ```
-   `nathan` needs no password: SSH is key-only and sudo on cargo doesn't ask.
+   If you can't type on the box (no screen), make sudo passwordless for the
+   install (`security.sudo.wheelNeedsPassword = false`); afterwards, run
+   `sudo passwd nathan` over SSH **before** removing that line again.
 6. The N2 comes up as `cargo` at 10.1.1.6: `ssh nathan@10.1.1.6`. From then
    on, rebuild as on the other hosts
    (`sudo nixos-rebuild switch --flake path:/etc/nixos`).
