@@ -222,7 +222,7 @@ enables [nixos-modules/nas.nix](nixos-modules/nas.nix).
 
 | Drive | Mounted at | Shares |
 | --- | --- | --- |
-| 2x NVMe, btrfs RAID 1 (label `mirror`) | `/data/mirror` | `files` |
+| 2x NVMe, btrfs RAID 1 (label `mirror`) | `/data/mirror` | `shared`, personal folders |
 | SATA SSD, ext4 (label `cache`) | `/mnt/cache` | `scratch` |
 | Later: 6x HDD on an M.2-to-6x-SATA adapter | `/data/pool` | see *Adding the HDD array* |
 
@@ -230,7 +230,14 @@ enables [nixos-modules/nas.nix](nixos-modules/nas.nix).
   monthly scrub repairs a bad copy from the good one.
 - **Snapshots:** btrbk snapshots `files` every Sunday at 04:00 and keeps the
   last 4, in the mirror's `backups` subvolume (see *NVMe snapshots*).
-- **`scratch`** has no redundancy. Use it for things you can lose.
+- **`scratch`** has no redundancy. Use it for things you can lose. It's
+  hidden from the share list; open it by name (`\\10.1.1.6\scratch`).
+- **People:** `nako` and `lako` are share-only accounts (no login to cargo).
+  Each sees `shared` and a private folder named after them
+  (`/data/mirror/files/home/<name>`); nobody else can open it over the
+  network. Root on cargo can (`sudo`). Add a person in `people` in
+  [hosts/nas/configuration.nix](hosts/nas/configuration.nix), rebuild, then
+  set their password. `nathan` logs in to cargo but has no share access.
 - **Samba** serves the shares over SMB3, only to 10.1.1.0/24. Windows finds
   the NAS under *Network* through wsdd.
 - **smartd** runs a short self-test every day and a long one every Saturday.
@@ -361,10 +368,12 @@ Needs an HDMI screen, a USB keyboard and a wired LAN connection.
    sudo mkfs.ext4 -m 0 -L cache /dev/disk/by-id/ata-THE_SSD
    ```
    Reboot, or run `sudo systemctl start data-mirror.mount mnt-cache.mount nas-share-dirs samba-smbd`.
-3. Give each user a Samba password. It is separate from the login password:
-   `sudo smbpasswd -a nathan`.
-4. Connect from a client: `\\10.1.1.6\files` on Windows, or
-   `smb://10.1.1.6/files` on macOS and Linux.
+3. Give each person a Samba password: `sudo smbpasswd -a nako`. The same
+   command changes it later. Samba can't make people change it themselves,
+   so either pick a strong one and give it to them, or let them type their
+   own into that prompt.
+4. Connect from a client: open `\\10.1.1.6` in File Explorer, sign in and tick
+   *Remember my credentials*; or `smb://10.1.1.6` on macOS and Linux.
 
 ### NVMe snapshots
 

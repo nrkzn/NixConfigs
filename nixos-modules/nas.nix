@@ -13,6 +13,10 @@
   dataPaths = lib.attrValues arr.dataDisks;
   sharePaths = lib.mapAttrsToList (_: s: s.path) cfg.shares;
 
+  homesEnabled = cfg.homesPath != null && cfg.people != [];
+  # Everything Samba serves; it won't start until all of it is mounted.
+  servedPaths = sharePaths ++ lib.optional homesEnabled cfg.homesPath;
+
   # With a cache, the mover needs a view of the HDDs alone to move files into.
   hddPool = "/mnt/hdd-pool";
 
@@ -46,6 +50,11 @@
         type = lib.types.bool;
         default = false;
       };
+      browseable = lib.mkOption {
+        type = lib.types.bool;
+        default = true;
+        description = "Listed when browsing the server. Hidden shares still open by name (\\\\<ip>\\<share>).";
+      };
     };
   };
 in {
@@ -65,6 +74,29 @@ in {
         description = ''
           Users added to the `nas` group, which owns the shares. Each still
           needs a Samba password: `sudo smbpasswd -a <user>`.
+        '';
+      };
+
+      people = lib.mkOption {
+        type = lib.types.listOf lib.types.str;
+        default = [];
+        example = ["anna" "ben"];
+        description = ''
+          Share-only accounts: they can use the shares but can't log in to the
+          machine (no shell, no SSH). Each is in the `nas` group, so it can
+          use every share, and gets a private folder under `homesPath`. Set
+          each one's password with `sudo smbpasswd -a <name>`.
+        '';
+      };
+
+      homesPath = lib.mkOption {
+        type = lib.types.nullOr lib.types.str;
+        default = null;
+        example = "/data/mirror/files/home";
+        description = ''
+          Where the private folders of `people` live, one per person. Samba's
+          `homes` share serves them: each person sees only their own folder,
+          named after them. Null = no private folders.
         '';
       };
 
@@ -162,22 +194,46 @@ in {
       # run before a `nofail` mount and create the folders underneath it).
       # ----------------------------------------------------------------------
       users.groups.nas = {};
-      users.users = lib.genAttrs cfg.users (_: {extraGroups = ["nas"];});
+      users.users =
+        lib.genAttrs cfg.users (_: {extraGroups = ["nas"];})
+        # System users: no home, shell is nologin, no password, so no login of
+        # any kind. Samba keeps its own passwords (smbpasswd).
+        // lib.genAttrs cfg.people (_: {
+          isSystemUser = true;
+          group = "nas";
+          description = "NAS share user";
+        });
 
       systemd.services.nas-share-dirs = {
         description = "Create NAS share directories";
         wantedBy = ["multi-user.target"];
         before = ["samba-smbd.service"];
-        unitConfig.RequiresMountsFor = sharePaths;
+        unitConfig.RequiresMountsFor = servedPaths;
         serviceConfig = {
           Type = "oneshot";
           RemainAfterExit = true;
         };
-        script = lib.concatMapStrings (p: ''
-          mkdir -p ${lib.escapeShellArg p}
-          chgrp nas ${lib.escapeShellArg p}
-          chmod 2775 ${lib.escapeShellArg p}
-        '') sharePaths;
+        script =
+          lib.concatMapStrings (p: ''
+            mkdir -p ${lib.escapeShellArg p}
+            chgrp nas ${lib.escapeShellArg p}
+            chmod 2775 ${lib.escapeShellArg p}
+          '')
+          sharePaths
+          # Private folders: only the owner (and root) can open them.
+          + lib.optionalString homesEnabled (''
+              mkdir -p ${lib.escapeShellArg cfg.homesPath}
+              chown root:nas ${lib.escapeShellArg cfg.homesPath}
+              chmod 0751 ${lib.escapeShellArg cfg.homesPath}
+            ''
+            + lib.concatMapStrings (n: let
+              dir = lib.escapeShellArg "${cfg.homesPath}/${n}";
+            in ''
+              mkdir -p ${dir}
+              chown ${n}:nas ${dir}
+              chmod 0700 ${dir}
+            '')
+            cfg.people);
       };
 
       # ----------------------------------------------------------------------
@@ -223,20 +279,36 @@ in {
               if s.readOnly
               then "yes"
               else "no";
-            "browseable" = "yes";
+            "browseable" =
+              if s.browseable
+              then "yes"
+              else "no";
             "valid users" = "@nas";
             "force group" = "nas";
             "create mask" = "0664";
             "directory mask" = "2775";
           })
-          cfg.shares;
+          cfg.shares
+          # Each person connecting sees one extra share, named after them and
+          # holding only their own folder (%S is the share name = user name).
+          // lib.optionalAttrs homesEnabled {
+            homes = {
+              path = "${cfg.homesPath}/%S";
+              comment = "Personal folder";
+              "valid users" = "%S";
+              "browseable" = "no";
+              "read only" = "no";
+              "create mask" = "0600";
+              "directory mask" = "0700";
+            };
+          };
       };
 
       # Don't serve an empty mount point (backed by the eMMC) if a share's
       # filesystem failed to mount. This holds back every share, so a failed
       # disk is noticed rather than half-hidden.
       systemd.services.samba-smbd = {
-        unitConfig.RequiresMountsFor = sharePaths;
+        unitConfig.RequiresMountsFor = servedPaths;
         after = ["nas-share-dirs.service"];
         wants = ["nas-share-dirs.service"];
       };

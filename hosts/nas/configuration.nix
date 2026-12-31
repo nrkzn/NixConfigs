@@ -47,14 +47,23 @@
     nas = {
       enable = true;
 
+      # Share-only accounts (no login to cargo). Each gets a private folder
+      # under homesPath, and all of them can use `shared`. New person: add the
+      # name, rebuild, then `sudo smbpasswd -a <name>`.
+      people = ["nako" "lako"];
+      homesPath = "/data/mirror/files/home";
+
       shares = {
-        files = {
-          path = "/data/mirror/files";
-          comment = "Documents and general storage (NVMe mirror)";
+        shared = {
+          path = "/data/mirror/files/shared";
+          comment = "Shared by everyone (NVMe mirror)";
         };
         scratch = {
           path = "/mnt/cache/scratch";
           comment = "Fast, no redundancy (SATA SSD)";
+          # Hidden from the list so it isn't mistaken for safe storage; open
+          # it by name: \\10.1.1.6\scratch
+          browseable = false;
         };
       };
 
