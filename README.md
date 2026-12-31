@@ -223,15 +223,12 @@ enables [nixos-modules/nas.nix](nixos-modules/nas.nix).
 | Drive | Mounted at | Shares |
 | --- | --- | --- |
 | 2x NVMe, btrfs RAID 1 (label `mirror`) | `/data/mirror` | `shared`, personal folders |
-| SATA SSD, ext4 (label `cache`) | `/mnt/cache` | `scratch` |
 | Later: 6x HDD on an M.2-to-6x-SATA adapter | `/data/pool` | see *Adding the HDD array* |
 
 - **The mirror** keeps every block on both NVMe drives, with checksums. A
   monthly scrub repairs a bad copy from the good one.
 - **Snapshots:** btrbk snapshots `files` every Sunday at 04:00 and keeps the
   last 4, in the mirror's `backups` subvolume (see *NVMe snapshots*).
-- **`scratch`** has no redundancy. Use it for things you can lose. It's
-  hidden from the share list; open it by name (`\\10.1.1.6\scratch`).
 - **People:** `nako` and `lako` are share-only accounts (no login to cargo).
   Each sees `shared` and a private folder named after them
   (`/data/mirror/files/home/<name>`); nobody else can open it over the
@@ -367,9 +364,8 @@ Needs an HDMI screen, a USB keyboard and a wired LAN connection.
    ```
    sudo mkfs.btrfs -L mirror -d raid1 -m raid1 \
      /dev/disk/by-id/nvme-FIRST /dev/disk/by-id/nvme-SECOND
-   sudo mkfs.ext4 -m 0 -L cache /dev/disk/by-id/ata-THE_SSD
    ```
-   Reboot, or run `sudo systemctl start data-mirror.mount mnt-cache.mount nas-share-dirs samba-smbd`.
+   Reboot, or run `sudo systemctl start data-mirror.mount mirror-subvolumes nas-share-dirs samba-smbd`.
 3. Give each person a Samba password: `sudo smbpasswd -a nako`. The same
    command changes it later. Samba can't make people change it themselves,
    so either pick a strong one and give it to them, or let them type their
@@ -422,16 +418,16 @@ Then reboot, or run `sudo systemctl restart samba-smbd`.
 ### Adding the HDD array
 
 The plan is six HDDs on an M.2-to-6x-SATA adapter in a free NVMe slot,
-pooled with mergerfs at `/data/pool`. The SATA SSD becomes the pool's write
-cache. The module already supports this; it is switched off until the drives
-exist.
+pooled with mergerfs at `/data/pool`, optionally with a SATA SSD in front
+as a write cache. The module already supports this; it is switched off until
+the drives exist.
 
 - **mergerfs** shows all the HDDs as one folder. Each file lives whole on one
   disk, so disks can be of different sizes.
 - **No parity or mirroring.** A dead HDD loses every file stored on it. The
   other disks' files are unaffected and stay readable. Keep anything you
   can't lose on the NVMe mirror, or back it up elsewhere.
-- **The cache:** new files land on the SSD first. Every night at 02:00, files
+- **The cache (optional):** new files land on the SSD first. Every night at 02:00, files
   not changed for 7 days move to the HDDs, keeping their path. Once the SSD
   is under 50 GB free, new files go straight to the HDDs.
 - **HDDs spin down** after 30 minutes idle.
@@ -446,10 +442,10 @@ To switch it on:
    `myNixOS.nas.array` and the HDD `fileSystems` entries. List only the disks
    that are installed: the pool won't mount with one missing. You can start
    with fewer and add more later.
-3. The `scratch` share lives on the SSD at `/mnt/cache/scratch`. Once the
-   SSD is the cache, the mover would carry it onto the HDDs. Point `scratch`
-   at `/data/pool/scratch` instead, or drop it, and add a `media` share at
-   `/data/pool/media`.
+3. For the cache, put an SSD in a SATA bay, format it
+   (`sudo mkfs.ext4 -m 0 -L cache /dev/disk/by-id/ata-...`) and uncomment
+   the `/mnt/cache` mount and `cacheDisk`. Without one, leave both commented.
+   Add a share for the pool, e.g. `media` at `/data/pool/media`.
 4. Rebuild.
 
 Later changes:

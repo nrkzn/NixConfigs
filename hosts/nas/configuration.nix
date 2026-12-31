@@ -8,9 +8,9 @@
   # disk), 4x M.2 NVMe (PCIe 3.0 x1), 2x 2.5" SATA SSD bays, 1x 10GbE
   # (Aquantia AQC113C, in-kernel `atlantic` driver).
   #
-  # Drives: NVMe slots 1-2 = btrfs RAID 1 mirror, SATA bay 1 = SSD (cache to
-  # be), a third NVMe slot = M.2-to-6x-SATA adapter for the HDD array (later).
-  # The other slots are empty.
+  # Drives: NVMe slots 1-2 = btrfs RAID 1 mirror, a third NVMe slot =
+  # M.2-to-6x-SATA adapter for the HDD array (later). The SATA bays are empty
+  # (an SSD there can become the array's cache).
   #
   imports = [
     # Generated on the machine (with --no-filesystems) and gitignored.
@@ -58,19 +58,13 @@
           path = "/data/mirror/files/shared";
           comment = "Shared by everyone (NVMe mirror)";
         };
-        scratch = {
-          path = "/mnt/cache/scratch";
-          comment = "Fast, no redundancy (SATA SSD)";
-          # Hidden from the list so it isn't mistaken for safe storage; open
-          # it by name: \\10.1.1.6\scratch
-          browseable = false;
-        };
       };
 
       # HDD array — off until the drives are in (see "Adding the HDD array"
       # in README.md). Six HDDs on the M.2-to-6x-SATA adapter, pooled with
-      # no parity, with the SATA SSD in front as a write cache. List only the
-      # disks that are installed: the pool won't mount with one missing.
+      # no parity. List only the disks that are installed: the pool won't
+      # mount with one missing. cacheDisk needs an SSD in a SATA bay,
+      # formatted and mounted as /mnt/cache (see fileSystems below).
       #
       # array = {
       #   dataDisks = {
@@ -111,8 +105,9 @@
       options = ["nofail" "noatime" "compress=zstd:1" "x-systemd.device-timeout=30s"];
     };
 
-    # SATA SSD. Its own share for now; later the HDD array's cache.
-    "/mnt/cache" = disk "cache";
+    # A SATA SSD as the HDD array's cache, if one goes back in. Don't leave
+    # this mount in without the drive: Samba waits for every share's drive.
+    # "/mnt/cache" = disk "cache";
 
     # HDDs, once installed (uncomment with myNixOS.nas.array above):
     # "/mnt/disk1" = disk "data1";
