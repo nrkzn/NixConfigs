@@ -118,6 +118,29 @@
     # "/mnt/disk6" = disk "data6";
   };
 
+  # A two-drive btrfs can miss its mount at boot: udev checks both NVMes in
+  # parallel, marks the first "not ready" before the second has registered,
+  # and its re-check of waiting drives runs too early to catch it. If
+  # by-label/mirror points at that drive, the mount times out. Once udev has
+  # settled, re-check any btrfs drive still marked not ready.
+  systemd.services.mirror-ready = {
+    description = "Re-check the NVMe mirror's drives before mounting it";
+    wantedBy = ["data-mirror.mount"];
+    before = ["data-mirror.mount"];
+    after = ["systemd-udev-trigger.service"];
+    unitConfig.DefaultDependencies = false;
+    path = [config.systemd.package];
+    serviceConfig = {
+      Type = "oneshot";
+      RemainAfterExit = true;
+    };
+    script = ''
+      udevadm settle --timeout=20 || true
+      udevadm trigger --action=change --subsystem-match=block --property-match=ID_BTRFS_READY=0
+      udevadm settle --timeout=10 || true
+    '';
+  };
+
   # Monthly btrfs scrub of the mirror: reads every block on both NVMe drives
   # and rewrites any copy that fails its checksum from the other one.
   services.btrfs.autoScrub = {
