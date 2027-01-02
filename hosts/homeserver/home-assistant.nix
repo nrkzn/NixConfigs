@@ -51,7 +51,8 @@ in {
           "hue"
           "marketplace"
           "met"
-          "miele"
+          # (Miele: the appliances use the miele_lan custom component,
+          # installed in the UI; it needs no Python packages.)
           "mobile_app"
           "radio_browser"
           "shelly"
