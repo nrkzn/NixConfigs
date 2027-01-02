@@ -64,7 +64,9 @@
         grant_types = ["authorization_code"];
         access_token_signed_response_alg = "none";
         userinfo_signed_response_alg = "none";
-        token_endpoint_auth_method = "client_secret_post";
+        # The plugin sends its secret as HTTP Basic auth (also on the PAR
+        # endpoint); Authelia refuses any other method than the registered one.
+        token_endpoint_auth_method = "client_secret_basic";
         claims_policy = "with_profile";
       }
       {
