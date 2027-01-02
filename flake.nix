@@ -81,16 +81,16 @@
             # option has to exist for the desktop to evaluate.
             nixarr.nixosModules.default
             home-manager.nixosModules.home-manager
-            {
+            ({config, ...}: {
               home-manager.useGlobalPkgs = true;
               home-manager.useUserPackages = true;
               home-manager.extraSpecialArgs = {inherit inputs;};
-              home-manager.users.nathan = {
+              home-manager.users.${config.myNixOS.users.name} = {
                 imports =
                   homeManagerModules
                   ++ [./hosts/desktop/home.nix];
               };
-            }
+            })
           ];
       };
 
@@ -104,16 +104,16 @@
             nixarr.nixosModules.default
             sops-nix.nixosModules.sops
             home-manager.nixosModules.home-manager
-            {
+            ({config, ...}: {
               home-manager.useGlobalPkgs = true;
               home-manager.useUserPackages = true;
               home-manager.extraSpecialArgs = {inherit inputs;};
-              home-manager.users.nathan = {
+              home-manager.users.${config.myNixOS.users.name} = {
                 imports =
                   homeManagerModules
                   ++ [./hosts/mediaserver/home.nix];
               };
-            }
+            })
           ];
       };
 
@@ -129,16 +129,16 @@
             # (same as on the desktop).
             nixarr.nixosModules.default
             home-manager.nixosModules.home-manager
-            {
+            ({config, ...}: {
               home-manager.useGlobalPkgs = true;
               home-manager.useUserPackages = true;
               home-manager.extraSpecialArgs = {inherit inputs;};
-              home-manager.users.nathan = {
+              home-manager.users.${config.myNixOS.users.name} = {
                 imports =
                   homeManagerModules
                   ++ [./hosts/nas/home.nix];
               };
-            }
+            })
           ];
       };
 
@@ -155,16 +155,16 @@
             nixarr.nixosModules.default
             sops-nix.nixosModules.sops
             home-manager.nixosModules.home-manager
-            {
+            ({config, ...}: {
               home-manager.useGlobalPkgs = true;
               home-manager.useUserPackages = true;
               home-manager.extraSpecialArgs = {inherit inputs;};
-              home-manager.users.nathan = {
+              home-manager.users.${config.myNixOS.users.name} = {
                 imports =
                   homeManagerModules
                   ++ [./hosts/homeserver/home.nix];
               };
-            }
+            })
           ];
       };
 
@@ -185,7 +185,7 @@
 
     # Standalone home configs (optional, for `home-manager switch --flake .#user@host`)
     homeConfigurations = {
-      "nathan@desktop" = home-manager.lib.homeManagerConfiguration {
+      "nako@desktop" = home-manager.lib.homeManagerConfiguration {
         inherit pkgs;
         extraSpecialArgs = {inherit inputs;};
         modules =
@@ -199,14 +199,14 @@
           homeManagerModules
           ++ [./hosts/mediaserver/home.nix];
       };
-      "nathan@nas" = home-manager.lib.homeManagerConfiguration {
+      "admin@nas" = home-manager.lib.homeManagerConfiguration {
         inherit pkgs;
         extraSpecialArgs = {inherit inputs;};
         modules =
           homeManagerModules
           ++ [./hosts/nas/home.nix];
       };
-      "nathan@homeserver" = home-manager.lib.homeManagerConfiguration {
+      "admin@homeserver" = home-manager.lib.homeManagerConfiguration {
         inherit pkgs;
         extraSpecialArgs = {inherit inputs;};
         modules =

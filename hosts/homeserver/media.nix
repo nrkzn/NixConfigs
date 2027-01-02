@@ -178,8 +178,8 @@ in {
     uid = 989;
     description = "Shared owner of the media library";
   };
-  nixarr.mediaUsers = ["nathan"];
-  users.users.nathan.extraGroups = ["lidarr-api" "sonarr-api" "radarr-api" "prowlarr-api"];
+  nixarr.mediaUsers = [config.myNixOS.users.name];
+  users.users.${config.myNixOS.users.name}.extraGroups = ["lidarr-api" "sonarr-api" "radarr-api" "prowlarr-api"];
 
   # LAN only (firewall) and never routed through the tunnel, so the login
   # screen is skipped for LAN clients only. See edge.nix: the tunnel's

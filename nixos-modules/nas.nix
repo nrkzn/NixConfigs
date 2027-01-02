@@ -70,7 +70,8 @@ in {
 
       users = lib.mkOption {
         type = lib.types.listOf lib.types.str;
-        default = ["nathan"];
+        default = [config.myNixOS.users.name];
+        defaultText = lib.literalExpression "[config.myNixOS.users.name]";
         description = ''
           Users added to the `nas` group, which owns the shares. Each still
           needs a Samba password: `sudo smbpasswd -a <user>`.

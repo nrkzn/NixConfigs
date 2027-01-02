@@ -17,13 +17,13 @@
         enable = true;
         autoPrune.enable = true;
       };
-      users.users.nathan.extraGroups = ["docker"];
+      users.users.${config.myNixOS.users.name}.extraGroups = ["docker"];
     })
 
     (lib.mkIf config.myNixOS.virtualisation.libvirt.enable {
       virtualisation.libvirtd.enable = true;
       programs.virt-manager.enable = true;
-      users.users.nathan.extraGroups = ["libvirtd"];
+      users.users.${config.myNixOS.users.name}.extraGroups = ["libvirtd"];
     })
   ];
 }

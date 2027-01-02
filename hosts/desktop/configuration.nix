@@ -12,7 +12,10 @@
   myNixOS = {
     core.enable = true;
     boot.enable = true;
-    users.enable = true;
+    users = {
+      enable = true;
+      name = "nako";
+    };
     audio.enable = true;
     bluetooth.enable = true;
     fonts.enable = true;

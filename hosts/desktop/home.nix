@@ -18,7 +18,7 @@
     desktopApps.enable = true;
   };
 
-  home.username = "nathan";
-  home.homeDirectory = "/home/nathan";
+  home.username = "nako";
+  home.homeDirectory = "/home/nako";
   home.stateVersion = "25.11";
 }

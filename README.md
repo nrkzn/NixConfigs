@@ -33,7 +33,7 @@ way Vimjoyer's NixOS YouTube series recommends.
 │   ├── core.nix                    # nix settings, locale, base packages
 │   ├── boot.nix                    # systemd-boot EFI
 │   ├── networking.nix              # NetworkManager + firewall
-│   ├── users.nix                   # primary user 'nathan'
+│   ├── users.nix                   # primary user (myNixOS.users.name)
 │   ├── audio.nix                   # PipeWire
 │   ├── bluetooth.nix               # bluez + blueman
 │   ├── fonts.nix                   # Nerd Fonts + Noto
@@ -74,7 +74,7 @@ features by flipping those switches in `hosts/<host>/configuration.nix` and
 2. Clone this repo to `/etc/nixos` and give it to your user:
    ```
    sudo git clone https://github.com/nrkzn/NixConfigs.git /etc/nixos
-   sudo chown -R nathan:users /etc/nixos
+   sudo chown -R <user>:users /etc/nixos
    ```
 3. Generate the machine's hardware file (it is gitignored, like `flake.lock` —
    both are **per machine and never committed**):
@@ -88,7 +88,7 @@ features by flipping those switches in `hosts/<host>/configuration.nix` and
    ```
    sudo nixos-rebuild switch --flake path:/etc/nixos
    ```
-5. As root, set the user's password: `passwd nathan` (no passwords are
+5. As root, set the user's password: `passwd <user>` (no passwords are
    stored in this repo).
 
 ## Updating
@@ -101,12 +101,37 @@ nix flake update --flake path:/etc/nixos              # bump inputs (local flake
 sudo nixos-rebuild switch --flake path:/etc/nixos     # rebuild
 ```
 
+## Users
+
+Each host's login user is `myNixOS.users.name` in its `configuration.nix`;
+home-manager, the NAS, Nixarr and virtualisation follow it.
+
+| Host | User |
+|---|---|
+| desktop (blackeye) | `nako` |
+| bridge, cargo | `admin` |
+| holodeck | `nathan` (until it's retired) |
+
+To rename the user on a running machine, change the name, push, then on
+that machine (not over a session you still need):
+
+```
+cd /etc/nixos && git pull
+sudo bash scripts/rename-user.sh <old> <new>
+```
+
+It builds the new system first, then a root unit ends every session of the
+old user, renames it (same uid, password, groups and files; the home
+directory moves) and activates the new system. Log back in as the new user
+after a minute; the log is `/var/log/rename-user.log`. Anything outside the
+Nix config that names the old home directory needs fixing by hand.
+
 ## Standalone home-manager (optional)
 
 If you want to run home-manager without rebuilding the system:
 
 ```
-home-manager switch --flake .#nathan@desktop
+home-manager switch --flake .#nako@desktop
 ```
 
 ## Inputs
@@ -242,7 +267,7 @@ enables [nixos-modules/nas.nix](nixos-modules/nas.nix).
   (`/data/mirror/files/home/<name>`); nobody else can open it over the
   network. Root on cargo can (`sudo`). Add a person in `people` in
   [hosts/nas/configuration.nix](hosts/nas/configuration.nix), rebuild, then
-  set their password. `nathan` logs in to cargo but has no share access.
+  set their password. `admin` logs in to cargo but has no share access.
 - **Samba** serves the shares over SMB3, only to 10.1.1.0/24. Windows finds
   the NAS under *Network* through wsdd.
 - **smartd** runs a short self-test every day and a long one every Saturday.
@@ -310,14 +335,14 @@ build and install steps from holodeck (or any Linux machine with Nix).
    ```
    ssh root@<ip> 'git clone https://github.com/nrkzn/NixConfigs.git /mnt/etc/nixos'
    scp /etc/nixos/hosts/nas/hardware-configuration.nix root@<ip>:/mnt/etc/nixos/hosts/nas/
-   ssh root@<ip> "nixos-enter --root /mnt -c 'chown -R nathan:users /etc/nixos'"
+   ssh root@<ip> "nixos-enter --root /mnt -c 'chown -R admin:users /etc/nixos'"
    ssh root@<ip> efibootmgr   # Linux Boot Manager must be first in BootOrder
    ssh root@<ip> reboot
    ```
    If you can't type on the box (no screen), make sudo passwordless for the
    install (`security.sudo.wheelNeedsPassword = false`); afterwards, run
-   `sudo passwd nathan` over SSH **before** removing that line again.
-6. The N2 comes up as `cargo` at 10.1.1.6: `ssh nathan@10.1.1.6`. From then
+   `sudo passwd admin` over SSH **before** removing that line again.
+6. The N2 comes up as `cargo` at 10.1.1.6: `ssh admin@10.1.1.6`. From then
    on, rebuild as on the other hosts
    (`sudo nixos-rebuild switch --flake path:/etc/nixos`).
 
@@ -356,12 +381,12 @@ Needs an HDMI screen, a USB keyboard and a wired LAN connection.
 6. Install, then set the user's password:
    ```
    nixos-install --flake path:/mnt/etc/nixos#nas
-   nixos-enter --root /mnt -c 'passwd nathan'
-   nixos-enter --root /mnt -c 'chown -R nathan:users /etc/nixos'
+   nixos-enter --root /mnt -c 'passwd admin'
+   nixos-enter --root /mnt -c 'chown -R admin:users /etc/nixos'
    ```
 7. Remove the USB stick and reboot. If the N2 doesn't find the eMMC, choose
    *Linux Boot Manager* (or the eMMC) as the first boot entry in the firmware.
-   It comes up at 10.1.1.6: `ssh nathan@10.1.1.6`. Commit and push the
+   It comes up at 10.1.1.6: `ssh admin@10.1.1.6`. Commit and push the
    `disk-config.nix` change from there.
 
 ### Setting up the drives
@@ -530,10 +555,10 @@ has the overview.
      --extra-files <dir> --chown /etc/ssh 0:0 --no-reboot root@<installer-ip>
    ```
    Then, still in the installer: clone the repo to `/mnt/etc/nixos`, copy the
-   hardware file (and the `flake.lock` used) there, `chown -R nathan:users`
+   hardware file (and the `flake.lock` used) there, `chown -R admin:users`
    it via `nixos-enter`, set the password
-   (`ssh -t root@<ip> nixos-enter --root /mnt -c 'passwd nathan'`) and reboot.
-5. bridge comes up at 10.1.1.3: `ssh nathan@10.1.1.3`.
+   (`ssh -t root@<ip> nixos-enter --root /mnt -c 'passwd admin'`) and reboot.
+5. bridge comes up at 10.1.1.3: `ssh admin@10.1.1.3`.
 6. **Your Authelia account.** Hash a password
    (`nix run nixpkgs#authelia -- crypto hash generate argon2`) and put it,
    with your email, into `authelia-users` (`sops secrets/homeserver.yaml`).

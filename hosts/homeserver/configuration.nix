@@ -44,7 +44,10 @@ in {
   myNixOS = {
     core.enable = true;
     boot.enable = true;
-    users.enable = true;
+    users = {
+      enable = true;
+      name = "admin";
+    };
     fonts.enable = true;
     ssh.enable = true;
     serverBase.enable = true;
