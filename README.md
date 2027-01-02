@@ -466,7 +466,7 @@ Later changes:
 
 ## Homeserver (bridge)
 
-A Lenovo ThinkCentre at **10.1.1.3**. It takes over holodeck's media stack
+A Lenovo ThinkCentre (Core i5-7500T, 16 GB, 480 GB SATA SSD) at **10.1.1.3**. It takes over holodeck's media stack
 and adds Home Assistant, Vaultwarden and Authelia (single sign-on).
 [hosts/homeserver/configuration.nix](hosts/homeserver/configuration.nix)
 has the overview.
@@ -497,24 +497,43 @@ has the overview.
 
 1. **Cargo first:** rebuild it so it exports `/data/mirror/media` over NFS
    (to 10.1.1.3 only).
-2. Install NixOS on the ThinkCentre (standard installer, as in *First-time
-   setup*), clone the repo to `/etc/nixos` and generate
-   `hosts/homeserver/hardware-configuration.nix`.
-3. Check two things before the first rebuild:
-   - `ip link`: set `lanInterface` in
-     [hosts/homeserver/lab.nix](hosts/homeserver/lab.nix) if it isn't `eno1`.
-   - `lspci | grep VGA`: on an 8th-10th gen Core, set
-     `myNixOS.gpu.intel.legacyOpenCL = true`.
-4. `sudo nixos-rebuild switch --flake path:/etc/nixos#homeserver`, then
-   `passwd nathan`. The secrets can't be decrypted yet, so Authelia,
-   Vaultwarden and Grafana fail for now. That's expected.
-5. **Give the host its secrets.** On the desktop:
+2. **Netboot the installer (headless).** The ThinkCentre network-boots the
+   repo's RAM-only installer ([hosts/installer](hosts/installer/configuration.nix))
+   from holodeck with pixiecore. It only answers PXE clients (proxyDHCP),
+   so the FRITZ!Box keeps handing out addresses. Secure Boot must be off and
+   network boot on; both were already set on this unit. On holodeck:
    ```
-   ssh-keyscan -t ed25519 10.1.1.3 | ssh-to-age
+   mkdir -p /tmp/pxe && cd /tmp/pxe
+   for a in kernel netbootRamdisk netbootIpxeScript; do
+     nix build --no-write-lock-file -o $a path:/etc/nixos#nixosConfigurations.installer.config.system.build.$a
+   done
+   nix build -o pixiecore nixpkgs#pixiecore
+   sudo nft insert rule inet nixos-fw input-allow iifname enp3s0 udp dport '{ 67, 69, 4011 }' accept
+   sudo nft insert rule inet nixos-fw input-allow iifname enp3s0 tcp dport 8081 accept
+   sudo ./pixiecore/bin/pixiecore boot kernel/bzImage netbootRamdisk/initrd --port 8081 --status-port 8082 \
+     --cmdline "$(sed -n 's/^kernel bzImage //p' netbootIpxeScript/netboot.ipxe | sed -e 's/${cmdline}//' -e 's/initrd=initrd //')"
    ```
-   Add the result to `.sops.yaml` as `&bridge`, add `*bridge` to the
-   homeserver rule, then `sops updatekeys secrets/homeserver.yaml`, commit,
-   push, pull on bridge and rebuild.
+   Power the ThinkCentre on; with an empty disk it falls through to the
+   network. It comes up as `nixos-installer` (DHCP) with root SSH for the
+   desktop key. Stop pixiecore afterwards; a rebuild of holodeck (or
+   `sudo systemctl reload nftables`) drops the two firewall rules.
+3. **The host key is pre-generated**, so the secrets decrypt on first boot:
+   `ssh-keygen -t ed25519 -N '' -f <dir>/etc/ssh/ssh_host_ed25519_key`, its
+   `ssh-to-age` key is `&bridge` in `.sops.yaml`, and nixos-anywhere copies
+   `<dir>` onto the machine with `--extra-files`. Keep `<dir>` out of the repo.
+4. **Install** (this erases the disk in
+   [disk-config.nix](hosts/homeserver/disk-config.nix)):
+   ```
+   nix run github:nix-community/nixos-anywhere -- \
+     --flake path:/etc/nixos#homeserver --phases disko,install \
+     --generate-hardware-config nixos-generate-config /etc/nixos/hosts/homeserver/hardware-configuration.nix \
+     --extra-files <dir> --chown /etc/ssh 0:0 --no-reboot root@<installer-ip>
+   ```
+   Then, still in the installer: clone the repo to `/mnt/etc/nixos`, copy the
+   hardware file (and the `flake.lock` used) there, `chown -R nathan:users`
+   it via `nixos-enter`, set the password
+   (`ssh -t root@<ip> nixos-enter --root /mnt -c 'passwd nathan'`) and reboot.
+5. bridge comes up at 10.1.1.3: `ssh nathan@10.1.1.3`.
 6. **Your Authelia account.** Hash a password
    (`nix run nixpkgs#authelia -- crypto hash generate argon2`) and put it,
    with your email, into `authelia-users` (`sops secrets/homeserver.yaml`).

@@ -7,7 +7,7 @@
   lab = import ./lab.nix;
 in {
   # --------------------------------------------------------------------------
-  # Lenovo ThinkCentre (Intel, iGPU) — "bridge", the homeserver. Replaces
+  # Lenovo ThinkCentre (Core i5-7500T, 16 GB, 480 GB SATA SSD) — "bridge", the homeserver. Replaces
   # holodeck as the media server and adds Home Assistant, Vaultwarden and
   # Authelia (single sign-on for everything public).
   #
@@ -26,7 +26,10 @@ in {
   # LAN only: the *arr apps, Transmission, Grafana.
   # --------------------------------------------------------------------------
   imports = [
+    # Generated on the machine (with --no-filesystems) and gitignored.
     ./hardware-configuration.nix
+    # SSD partitions and the / and /boot mounts (disko).
+    ./disk-config.nix
     ./media.nix
     ./edge.nix
     ./authelia.nix
@@ -51,9 +54,12 @@ in {
       hostName = "bridge";
     };
 
-    # QuickSync for Jellyfin. On an 8th-10th gen Core (M720q/M920q era) set
-    # legacyOpenCL = true, or HDR tone mapping has no OpenCL runtime.
-    gpu.intel.enable = true;
+    # QuickSync for Jellyfin. Core i5-7500T (Kaby Lake, HD 630): pre-Gen12,
+    # so the legacy OpenCL runtime (HDR tone mapping).
+    gpu.intel = {
+      enable = true;
+      legacyOpenCL = true;
+    };
 
     audio.enable = false;
     bluetooth.enable = false;

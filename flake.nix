@@ -151,6 +151,7 @@
           nixosModules
           ++ [
             ./hosts/homeserver/configuration.nix
+            disko.nixosModules.disko
             nixarr.nixosModules.default
             sops-nix.nixosModules.sops
             home-manager.nixosModules.home-manager

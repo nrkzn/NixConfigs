@@ -16,8 +16,8 @@ in {
         description = ''
           Use the legacy OpenCL runtime. Current intel-compute-runtime only
           supports Gen12+ iGPUs (11th-gen Core / Tiger Lake and newer, and
-          N100-class Atoms). Set this on 8th-10th gen Core (e.g. ThinkCentre
-          M720q/M920q/M70q Gen 1). Check with `lspci | grep VGA`.
+          N100-class Atoms). Set this on 6th-10th gen Core (Skylake to Comet
+          Lake). Check with `lspci | grep VGA`.
         '';
       };
     };

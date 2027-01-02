@@ -6,9 +6,8 @@ rec {
   lanIp = "10.1.1.3";
   lanSubnet = "10.1.1.0/24";
   gateway = "10.1.1.1";
-  # Check on the machine with `ip link` (ThinkCentres are usually eno1 or
-  # enp0s31f6) and fix it here before the first rebuild.
-  lanInterface = "eno1";
+  # The onboard Intel I219-LM.
+  lanInterface = "enp0s31f6";
 
   # nginx listens here, on loopback only; cloudflared's single target. LAN
   # clients reach the apps on their own ports, never through this.
