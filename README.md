@@ -643,7 +643,9 @@ For anything set up in a web UI (Seerr, the *arrs' Connect → Email):
   repository, then add an OIDC provider named `authelia`: endpoint
   `https://auth.kozian.cloud`, client ID `jellyfin`, secret from
   `sops decrypt --extract '["oidc-jellyfin-secret"]' secrets/homeserver.yaml`,
-  scheme override `https`, roles `users`/`admins`, admin role `admins`.
+  scheme override `https`, roles `users`/`admins`, admin role `admins`,
+  and tick *Disable Pushed Authorization* (the plugin authenticates
+  differently there than at the token endpoint, which Authelia refuses).
   Web logins then go through `https://watch.kozian.cloud/sso/OID/start/authelia`.
   TV and phone apps keep using Jellyfin passwords (or Quick Connect).
 - **Home Assistant:** the login page gets a "Authelia" option; Authelia

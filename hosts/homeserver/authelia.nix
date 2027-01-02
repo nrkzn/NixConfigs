@@ -64,9 +64,10 @@
         grant_types = ["authorization_code"];
         access_token_signed_response_alg = "none";
         userinfo_signed_response_alg = "none";
-        # The plugin sends its secret as HTTP Basic auth (also on the PAR
-        # endpoint); Authelia refuses any other method than the registered one.
-        token_endpoint_auth_method = "client_secret_basic";
+        # The plugin sends the secret in the form body at the token endpoint
+        # but as HTTP Basic for pushed authorization (PAR), and a client gets
+        # one method. So in the plugin: tick "Disable Pushed Authorization".
+        token_endpoint_auth_method = "client_secret_post";
         claims_policy = "with_profile";
       }
       {
