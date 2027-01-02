@@ -20,7 +20,11 @@ in {
     #   allowedDevices = [{ node = "/dev/ttyUSB0"; modifier = "rw"; }];
     #   bindMounts."/dev/ttyUSB0" = { hostPath = "/dev/serial/by-id/usb-...";  isReadOnly = false; };
 
-    config = {pkgs, ...}: {
+    config = {
+      pkgs,
+      lib,
+      ...
+    }: {
       system.stateVersion = "25.11";
 
       # The container shares the host's network stack; its own firewall
@@ -34,18 +38,32 @@ in {
         # Integrations whose Python dependencies Nix must provide. The ones
         # set up in the UI go here too; HA's log names any that are missing.
         extraComponents = [
-          # needed by the onboarding wizard
+          # Only integrations that are set up (core.config_entries, from the
+          # RedQueen backup). One added in the UI fails with "No module
+          # named ..." until it's listed here.
           "analytics"
+          "androidtv_remote"
+          "backup"
+          "bluetooth"
+          "cast"
+          "fritz"
           "google_translate"
+          "hue"
+          "marketplace"
           "met"
+          "miele"
+          "mobile_app"
           "radio_browser"
+          "shelly"
           "shopping_list"
-          # faster zlib for HA's web server
-          "isal"
-          "default_config"
-          "esphome"
-          "jellyfin"
           "smtp"
+          "sun"
+          "thread"
+          "tuya"
+          # not integrations: the default set and a faster zlib for HA's
+          # web server
+          "default_config"
+          "isal"
         ];
 
         # "Log in with Authelia" on HA's login page (christiaangoossens/
@@ -104,6 +122,20 @@ in {
       };
 
       # The !include files must exist before HA starts.
+      # A restored backup can bring its own copy of a custom component as a
+      # real folder; the module links the Nix one in with `ln -fns`, which
+      # can't replace a folder. Move such a folder aside first (kept).
+      systemd.services.home-assistant.preStart = lib.mkBefore ''
+        cc=/var/lib/hass/custom_components
+        for name in auth_oidc; do
+          if [ -d "$cc/$name" ] && [ ! -L "$cc/$name" ]; then
+            mkdir -p "$cc.restored"
+            rm -rf "$cc.restored/$name"
+            mv "$cc/$name" "$cc.restored/$name"
+          fi
+        done
+      '';
+
       systemd.tmpfiles.rules = [
         "f /var/lib/hass/automations.yaml 0644 hass hass -"
         "f /var/lib/hass/scripts.yaml 0644 hass hass -"
