@@ -616,10 +616,10 @@ as `nako`, not the full address.
   a mailbox on the next rebuild, and a password change applies to both.
   `root@` and `postmaster@` go to `admin`.
 - **Already sending:** Authelia (2FA codes, to the user who asked), Vaultwarden
-  (invites: use the person's `@kozian.cloud` address), Grafana (alerts) and
-  Home Assistant (`notify.mail`, to admin).
+  (invites: use the person's `@kozian.cloud` address) and Grafana (alerts).
 
-For anything set up in a web UI (Seerr, the *arrs' Connect → Email):
+For anything set up in a web UI (Home Assistant's SMTP integration, Seerr,
+the *arrs' Connect → Email):
 
 | Setting | Value |
 |---|---|
