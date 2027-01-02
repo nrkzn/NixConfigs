@@ -13,7 +13,7 @@
   # credentials JSON as the `cloudflared-homeserver` secret and put its UUID
   # here. While null, the tunnel is off and nothing is reachable from outside.
   # ---------------------------------------------------------------------------
-  tunnelId = null; # e.g. "7b08523b-e24a-4ac3-8fe5-273aebfedc32"
+  tunnelId = "08ac101b-cc4c-465d-b9db-f03e08dae8f7"; # tunnel "bridge"
 
   # Headers for every proxied location. TLS ends at Cloudflare, so the scheme
   # is always https as far as the apps are concerned. Setting any
