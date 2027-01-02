@@ -14,6 +14,8 @@
 #   3. the unit renames the user, activates the new system and exits.
 # Then log in again as <new>. The log is /var/log/rename-user.log.
 set -euo pipefail
+# systemd-run units get a bare PATH without NixOS's tools (id, usermod, ...).
+export PATH=/run/wrappers/bin:/run/current-system/sw/bin:/nix/var/nix/profiles/default/bin:$PATH
 
 old=${1:?usage: rename-user.sh <old> <new>}
 new=${2:?usage: rename-user.sh <old> <new>}
