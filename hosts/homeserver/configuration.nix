@@ -111,7 +111,9 @@ in {
   # Vaultwarden icons and push) through the host.
   networking.nat = {
     enable = true;
-    internalInterfaces = ["ve-+"];
+    # nftables wildcard syntax: "ve-+" (iptables style) would match only an
+    # interface literally named "ve-+", and nothing would be masqueraded.
+    internalInterfaces = ["ve-*"];
     externalInterface = lab.lanInterface;
   };
 
