@@ -51,6 +51,17 @@ in {
       description = "Open per-service ports on the LAN firewall.";
     };
 
+    fixOwnership = lib.mkOption {
+      type = lib.types.bool;
+      default = true;
+      description = ''
+        Recursively chown the media tree to media:media on every boot and
+        rebuild (tmpfiles `Z`). Turn off when mediaDir is an NFS mount: the
+        walk crawls the whole library over the network, and the server's
+        squashing already makes every file media-owned.
+      '';
+    };
+
     # ----- VPN -----
     vpn = {
       enable = lib.mkOption {
@@ -392,14 +403,19 @@ in {
     # `Z` (capital) on the top dirs CREATES if missing AND recursively
     # fixes ownership — corrects /data/media being root-owned from
     # Nixarr's pre-media-user init phase.
-    systemd.tmpfiles.rules = [
-      "Z ${cfg.mediaDir}                            0775 media media -"
-      "Z ${cfg.mediaDir}/library                    0775 media media -"
+    systemd.tmpfiles.rules = let
+      z =
+        if cfg.fixOwnership
+        then "Z"
+        else "d";
+    in [
+      "${z} ${cfg.mediaDir}                            0775 media media -"
+      "${z} ${cfg.mediaDir}/library                    0775 media media -"
       "d ${cfg.mediaDir}/library/movies             0775 media media -"
       "d ${cfg.mediaDir}/library/shows              0775 media media -"
       "d ${cfg.mediaDir}/library/music              0775 media media -"
       "d ${cfg.mediaDir}/library/books              0775 media media -"
-      "Z ${cfg.mediaDir}/torrents                   0775 media media -"
+      "${z} ${cfg.mediaDir}/torrents                   0775 media media -"
       "d ${cfg.transmission.downloadDir}            0775 media media -"
       "d ${cfg.transmission.downloadDir}/.incomplete 0775 media media -"
     ];

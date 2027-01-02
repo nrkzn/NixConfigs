@@ -16,3 +16,10 @@ creation_rules:
       - age:
           - *nathan
           - *holodeck
+  # Homeserver (bridge). Encrypted to the admin key only until the machine
+  # exists; then add its host key above (&bridge), list it here and run
+  #   sops updatekeys secrets/homeserver.yaml
+  - path_regex: secrets[/\\]homeserver\.yaml$
+    key_groups:
+      - age:
+          - *nathan

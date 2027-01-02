@@ -3,7 +3,14 @@
   pkgs,
   lib,
   ...
-}: {
+}: let
+  # The homeserver (bridge) that mounts /data/mirror/media over NFS, and the
+  # uid/gid every file in the export gets (all_squash). Only a number here:
+  # cargo has no `media` user, and bridge's media services can write
+  # regardless of their own uid because the server squashes them to this one.
+  homeserverIp = "10.1.1.3";
+  mediaId = 989;
+in {
   # LincPlus LincStation N2: Intel N100, 16 GB RAM, 128 GB eMMC (system
   # disk), 4x M.2 NVMe (PCIe 3.0 x1), 2x 2.5" SATA SSD bays, 1x 10GbE
   # (Aquantia AQC113C, in-kernel `atlantic` driver).
@@ -189,12 +196,14 @@
 
   # btrbk can only snapshot subvolumes, so `files` must be a subvolume
   # rather than a plain directory; `backups` is one too, so its snapshots
-  # never end up in anything else. Created before nas-share-dirs would mkdir
-  # `files`. Refuses to touch either if it exists as a plain directory.
+  # never end up in anything else. `media` (the homeserver's library, NFS)
+  # is its own subvolume so btrbk never snapshots it: a snapshot would keep
+  # every deleted torrent on disk for 4 weeks. Created before nas-share-dirs
+  # would mkdir `files`. Refuses to touch any that exists as a plain directory.
   systemd.services.mirror-subvolumes = {
-    description = "Create the files and backups btrfs subvolumes on the NVMe mirror";
-    before = ["nas-share-dirs.service" "btrbk-mirror.service"];
-    requiredBy = ["nas-share-dirs.service" "btrbk-mirror.service"];
+    description = "Create the files, backups and media btrfs subvolumes on the NVMe mirror";
+    before = ["nas-share-dirs.service" "btrbk-mirror.service" "nfs-server.service"];
+    requiredBy = ["nas-share-dirs.service" "btrbk-mirror.service" "nfs-server.service"];
     unitConfig.RequiresMountsFor = ["/data/mirror"];
     path = [pkgs.btrfs-progs];
     serviceConfig = {
@@ -202,7 +211,7 @@
       RemainAfterExit = true;
     };
     script = ''
-      for sv in files backups; do
+      for sv in files backups media; do
         p=/data/mirror/$sv
         if btrfs subvolume show "$p" >/dev/null 2>&1; then
           continue
@@ -213,8 +222,41 @@
         btrfs subvolume create "$p"
       done
       chmod 0700 /data/mirror/backups
+      # Owned by the homeserver's `media` uid/gid; the export squashes every
+      # client user to it (see below).
+      chown ${toString mediaId}:${toString mediaId} /data/mirror/media
+      chmod 0775 /data/mirror/media
     '';
   };
+
+  # --------------------------------------------------------------------------
+  # NFS export of the media library to the homeserver (bridge, 10.1.1.3),
+  # which runs Jellyfin and the *arr stack and mounts it at /data/media.
+  # NFSv4 only (one TCP port, 2049). `all_squash` maps every client user to
+  # the `media` uid/gid, so whatever Sonarr, Transmission or Jellyfin write
+  # ends up media:media, and hardlinks between torrents/ and library/ work
+  # (same export, same filesystem). SQLite state stays local on bridge.
+  #
+  # Will move to /data/pool/media once the HDD array exists.
+  # --------------------------------------------------------------------------
+  services.nfs = {
+    server = {
+      enable = true;
+      exports = ''
+        /data/mirror/media ${homeserverIp}(rw,sync,no_subtree_check,all_squash,anonuid=${toString mediaId},anongid=${toString mediaId})
+      '';
+    };
+    settings.nfsd = {
+      vers3 = false;
+      vers4 = true;
+      "vers4.0" = false;
+      "vers4.1" = true;
+      "vers4.2" = true;
+    };
+  };
+
+  # Never export the empty mount point (on the eMMC) if the mirror is missing.
+  systemd.services.nfs-server.unitConfig.RequiresMountsFor = ["/data/mirror"];
 
   # --------------------------------------------------------------------------
   # Fixed LAN address, next to holodeck (10.1.1.5) and also outside the
@@ -246,6 +288,9 @@
   # the LAN subnet only.
   networking.firewall.allowedTCPPorts = [];
   networking.firewall.allowedUDPPorts = [];
+  networking.firewall.extraInputRules = ''
+    ip saddr ${homeserverIp} tcp dport 2049 accept comment "NFSv4 media export (homeserver only)"
+  '';
 
   environment.systemPackages = with pkgs; [
     rsync

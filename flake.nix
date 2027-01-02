@@ -1,5 +1,5 @@
 {
-  description = "Nathan's NixOS flake — desktop (Hyprland) + mediaserver (Nixarr) + NAS, Vimjoyer-style layout";
+  description = "Nathan's NixOS flake — desktop (Hyprland) + mediaserver (Nixarr) + NAS + homeserver, Vimjoyer-style layout";
 
   inputs = {
     nixpkgs.url = "github:nixos/nixpkgs?ref=nixos-unstable";
@@ -142,6 +142,31 @@
           ];
       };
 
+      # ThinkCentre homeserver: media stack (replaces holodeck), Home
+      # Assistant, Vaultwarden, Authelia; the latter three in NixOS containers.
+      homeserver = nixpkgs.lib.nixosSystem {
+        inherit system;
+        specialArgs = {inherit inputs;};
+        modules =
+          nixosModules
+          ++ [
+            ./hosts/homeserver/configuration.nix
+            nixarr.nixosModules.default
+            sops-nix.nixosModules.sops
+            home-manager.nixosModules.home-manager
+            {
+              home-manager.useGlobalPkgs = true;
+              home-manager.useUserPackages = true;
+              home-manager.extraSpecialArgs = {inherit inputs;};
+              home-manager.users.nathan = {
+                imports =
+                  homeManagerModules
+                  ++ [./hosts/homeserver/home.nix];
+              };
+            }
+          ];
+      };
+
       # RAM-only netboot installer with root SSH, for remote installs with
       # nixos-anywhere on machines that can't kexec (see README.md).
       installer = nixpkgs.lib.nixosSystem {
@@ -154,6 +179,7 @@
       blackeye = self.nixosConfigurations.desktop;
       holodeck = self.nixosConfigurations.mediaserver;
       cargo = self.nixosConfigurations.nas;
+      bridge = self.nixosConfigurations.homeserver;
     };
 
     # Standalone home configs (optional, for `home-manager switch --flake .#user@host`)
@@ -178,6 +204,13 @@
         modules =
           homeManagerModules
           ++ [./hosts/nas/home.nix];
+      };
+      "nathan@homeserver" = home-manager.lib.homeManagerConfiguration {
+        inherit pkgs;
+        extraSpecialArgs = {inherit inputs;};
+        modules =
+          homeManagerModules
+          ++ [./hosts/homeserver/home.nix];
       };
     };
 

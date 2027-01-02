@@ -6,21 +6,24 @@
 }: let
   exp = config.services.prometheus.exporters;
   arr = config.nixarr;
+  # Only holodeck has the NVIDIA card; the homeserver imports this file too.
+  nvidia = config.myNixOS.gpu.nvidia.enable;
 
   # Scrape jobs: name → local port. Everything listens on 127.0.0.1 except
   # the WireGuard exporter, which Nixarr runs inside the VPN namespace and
   # proxies to the host (blocked off-host by the firewall).
-  jobs = {
-    prometheus = config.services.prometheus.port;
-    node = exp.node.port;
-    systemd = exp.systemd.port;
-    nvidia-gpu = exp.nvidia-gpu.port;
-    sonarr = arr.sonarr.exporter.port;
-    radarr = arr.radarr.exporter.port;
-    lidarr = arr.lidarr.exporter.port;
-    prowlarr = arr.prowlarr.exporter.port;
-    wireguard = arr.wireguard.exporter.port;
-  };
+  jobs =
+    {
+      prometheus = config.services.prometheus.port;
+      node = exp.node.port;
+      systemd = exp.systemd.port;
+      sonarr = arr.sonarr.exporter.port;
+      radarr = arr.radarr.exporter.port;
+      lidarr = arr.lidarr.exporter.port;
+      prowlarr = arr.prowlarr.exporter.port;
+      wireguard = arr.wireguard.exporter.port;
+    }
+    // lib.optionalAttrs nvidia {nvidia-gpu = exp.nvidia-gpu.port;};
 
   # Community dashboards from grafana.com, pinned by revision + hash. Some
   # were exported with a `${DS_…}` datasource placeholder, which file
@@ -75,10 +78,10 @@
 in {
   # --------------------------------------------------------------------------
   # Monitoring: exporters → Prometheus (store, 30 days) → Grafana (view).
-  # Grafana: http://holodeck:3000 — LAN only (firewall rule in
+  # Grafana: http://<host>:3000 — LAN only (firewall rule in the host's
   # configuration.nix), deliberately NOT routed through the Cloudflare tunnel.
-  # Login: admin / password in secrets/mediaserver.yaml
-  # (`grafana-admin-password`).
+  # Login: admin / password in the host's sops file (secrets/<host>.yaml,
+  # `grafana-admin-password`). Shared by holodeck and the homeserver.
   # --------------------------------------------------------------------------
 
   # Exporters. Nixarr enables exportarr (Sonarr/Radarr/Lidarr/Prowlarr),
@@ -93,7 +96,7 @@ in {
     node.listenAddress = "127.0.0.1";
     systemd.listenAddress = "127.0.0.1";
     # GPU load / memory / temperature during Jellyfin NVENC transcodes.
-    nvidia-gpu = {
+    nvidia-gpu = lib.mkIf nvidia {
       enable = true;
       listenAddress = "127.0.0.1";
     };
@@ -159,7 +162,7 @@ in {
       ];
       dashboards.settings.providers = [
         {
-          name = "holodeck";
+          name = config.networking.hostName;
           options.path = dashboards;
         }
       ];

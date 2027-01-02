@@ -1,6 +1,6 @@
 # NixConfigs
 
-A flake-based NixOS + home-manager configuration for three hosts, laid out the
+A flake-based NixOS + home-manager configuration for four hosts, laid out the
 way Vimjoyer's NixOS YouTube series recommends.
 
 ## Layout
@@ -17,7 +17,14 @@ way Vimjoyer's NixOS YouTube series recommends.
 │       ├── configuration.nix
 │       ├── home.nix
 │       └── hardware-configuration.nix
-│   └── nas/                        # headless NAS (btrfs mirror + mergerfs + Samba)
+│   ├── nas/                        # headless NAS (btrfs mirror + mergerfs + Samba)
+│   │   ...
+│   └── homeserver/                 # ThinkCentre: media stack, Home Assistant,
+│       ├── configuration.nix       #   Vaultwarden, Authelia (see "Homeserver")
+│       ├── lab.nix                 # addresses + hostnames shared by its files
+│       ├── media.nix / edge.nix / authelia.nix / vaultwarden.nix / home-assistant.nix
+│       ├── home.nix
+│       └── hardware-configuration.nix
 │       ├── configuration.nix
 │       ├── disk-config.nix         # eMMC partitions (disko)
 │       ├── home.nix
@@ -33,6 +40,7 @@ way Vimjoyer's NixOS YouTube series recommends.
 │   ├── hyprland.nix                # Hyprland + greetd + portals
 │   ├── gpu-nvidia.nix              # opt-in NVIDIA drivers
 │   ├── gpu-amd.nix                 # opt-in AMD Mesa stack
+│   ├── gpu-intel.nix               # opt-in Intel iGPU (QuickSync, OpenCL)
 │   ├── gaming.nix                  # Steam + gamemode + gamescope
 │   ├── virtualisation.nix          # docker + libvirt toggles
 │   ├── ssh.nix                     # OpenSSH (key-only)
@@ -76,7 +84,7 @@ features by flipping those switches in `hosts/<host>/configuration.nix` and
 4. Build and switch. Always use `path:` — it reads the repo from disk, so the
    ignored per-machine files are included (a plain `--flake /etc/nixos`
    would only see git-tracked files and miss them). The flake has an entry
-   per hostname (`blackeye`, `holodeck`, `cargo`), so no `#name` is needed:
+   per hostname (`blackeye`, `holodeck`, `cargo`, `bridge`), so no `#name` is needed:
    ```
    sudo nixos-rebuild switch --flake path:/etc/nixos
    ```
@@ -455,6 +463,117 @@ Later changes:
 - **A failed disk:** its files are gone. Remove its entries from the config
   and rebuild so the pool mounts again with the remaining disks. Add a
   replacement as a new disk.
+
+## Homeserver (bridge)
+
+A Lenovo ThinkCentre at **10.1.1.3**. It takes over holodeck's media stack
+and adds Home Assistant, Vaultwarden and Authelia (single sign-on).
+[hosts/homeserver/configuration.nix](hosts/homeserver/configuration.nix)
+has the overview.
+
+| What | Runs as | LAN | Public (Cloudflare tunnel) | Login |
+| --- | --- | --- | --- | --- |
+| Authelia | container `auth` | — | `auth.kozian.cloud` | portal + OIDC provider |
+| Vaultwarden | container `vault` | — | `vault.kozian.cloud` | master password or "single sign-on"; `/admin` behind Authelia (admins, 2FA) |
+| Home Assistant | container `hass` (host network) | `:8123` | `ha.kozian.cloud` | HA login or "Authelia" |
+| Jellyfin | host | `:8096` | `watch.kozian.cloud` | Jellyfin login; web: SSO plugin |
+| Seerr | host | `:5055` | `holo.kozian.cloud` | behind Authelia |
+| *arrs, Transmission, Grafana | host | their ports | **never** | LAN only |
+
+- **Why some apps aren't fully behind Authelia:** a forward-auth login page
+  breaks the Bitwarden, Home Assistant and Jellyfin apps. Those apps do
+  their own login and offer Authelia through OIDC instead.
+- **Media** lives on cargo (`/data/mirror/media`, NFSv4), mounted at
+  `/data/media`. App state (SQLite, Jellyfin metadata) stays on the local
+  SSD in `/var/lib/nixarr`. If cargo is down, bridge still boots and only
+  the media services stay stopped.
+- **The media stack runs on the host, not in a container:** Nixarr's VPN
+  builds its own network namespace and Jellyfin needs the iGPU; both are
+  fragile inside nspawn.
+- Container state is under `/var/lib/nixos-containers/<name>/`. Shell into
+  one with `sudo nixos-container root-login auth` (or `vault`, `hass`).
+
+### Installing
+
+1. **Cargo first:** rebuild it so it exports `/data/mirror/media` over NFS
+   (to 10.1.1.3 only).
+2. Install NixOS on the ThinkCentre (standard installer, as in *First-time
+   setup*), clone the repo to `/etc/nixos` and generate
+   `hosts/homeserver/hardware-configuration.nix`.
+3. Check two things before the first rebuild:
+   - `ip link`: set `lanInterface` in
+     [hosts/homeserver/lab.nix](hosts/homeserver/lab.nix) if it isn't `eno1`.
+   - `lspci | grep VGA`: on an 8th-10th gen Core, set
+     `myNixOS.gpu.intel.legacyOpenCL = true`.
+4. `sudo nixos-rebuild switch --flake path:/etc/nixos#homeserver`, then
+   `passwd nathan`. The secrets can't be decrypted yet, so Authelia,
+   Vaultwarden and Grafana fail for now. That's expected.
+5. **Give the host its secrets.** On the desktop:
+   ```
+   ssh-keyscan -t ed25519 10.1.1.3 | ssh-to-age
+   ```
+   Add the result to `.sops.yaml` as `&bridge`, add `*bridge` to the
+   homeserver rule, then `sops updatekeys secrets/homeserver.yaml`, commit,
+   push, pull on bridge and rebuild.
+6. **Your Authelia account.** Hash a password
+   (`nix run nixpkgs#authelia -- crypto hash generate argon2`) and put it,
+   with your email, into `authelia-users` (`sops secrets/homeserver.yaml`).
+   Groups: `admins` (everything) and `users` (family: Jellyfin, Seerr,
+   Vaultwarden SSO). Push, pull, rebuild.
+7. **Home Assistant onboarding, on the LAN, before the tunnel exists:**
+   open http://10.1.1.3:8123 and create the owner account. Whoever reaches
+   an un-onboarded HA first becomes its owner.
+
+### Cloudflare tunnel
+
+```
+nix-shell -p cloudflared
+cloudflared tunnel login
+cloudflared tunnel create bridge          # prints the UUID, writes <UUID>.json
+sops set secrets/homeserver.yaml '["cloudflared-homeserver"]' "$(jq -Rs . < ~/.cloudflared/<UUID>.json)"
+cloudflared tunnel route dns bridge auth.kozian.cloud
+cloudflared tunnel route dns bridge vault.kozian.cloud
+cloudflared tunnel route dns bridge ha.kozian.cloud
+```
+Set `tunnelId` in [hosts/homeserver/edge.nix](hosts/homeserver/edge.nix)
+to the UUID and rebuild. `watch` and `holo` still point at holodeck's
+tunnel until the migration below.
+
+### Moving the media stack over from holodeck
+
+1. On holodeck: `sudo systemctl stop jellyfin sonarr radarr lidarr prowlarr bazarr seerr shelfmark transmission`.
+2. Copy the library to cargo through bridge's mount (hardlinks kept):
+   `sudo rsync -aHAX --numeric-ids --info=progress2 nathan@10.1.1.5:/data/media/ /data/media/`.
+   It's on the NVMe mirror for now, so check the library fits.
+3. With bridge's media services stopped, copy the state and the VPN config:
+   `/var/lib/nixarr/` (rsync as above) and `/etc/nixarr/wg.conf`
+   (root:root, 0400). Rebuild bridge and check `systemctl --failed`; if an
+   app can't read its state, its uid differs from holodeck's
+   (`sudo chown -R <app>: /var/lib/nixarr/<app>`).
+4. Move the public names: `cloudflared tunnel route dns -f bridge watch.kozian.cloud`
+   (and `holo`), and add Seerr's Proxy Support setting as on holodeck.
+5. Once everything works, retire holodeck. Move `recyclarr.nix`,
+   `monitoring.nix` and `music-genres.*` from `hosts/mediaserver/` into
+   `hosts/homeserver/` and drop the mediaserver host and its secrets.
+
+### Logging in with Authelia
+
+- **Two-factor:** the first 2FA-protected visit (Vaultwarden admin, HA)
+  asks you to register TOTP or a security key. There's no mail server,
+  so the confirmation code is written to a file:
+  `sudo nixos-container run auth -- tail /var/lib/authelia-main/notifications.txt`.
+- **Vaultwarden:** open `https://vault.kozian.cloud/admin` (Authelia
+  login), invite people, then they create their account on the login page
+  (with "Use single sign-on" or email + master password). Signups are off.
+- **Jellyfin:** install the *SSO Authentication* plugin (9p4) from its
+  repository, then add an OIDC provider named `authelia`: endpoint
+  `https://auth.kozian.cloud`, client ID `jellyfin`, secret from
+  `sops decrypt --extract '["oidc-jellyfin-secret"]' secrets/homeserver.yaml`,
+  scheme override `https`, roles `users`/`admins`, admin role `admins`.
+  Web logins then go through `https://watch.kozian.cloud/sso/OID/start/authelia`.
+  TV and phone apps keep using Jellyfin passwords (or Quick Connect).
+- **Home Assistant:** the login page gets a "Authelia" option; Authelia
+  `admins` become HA admins, `users` normal users.
 
 ## Adding a new module
 
