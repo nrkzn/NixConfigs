@@ -35,6 +35,7 @@ in {
     ./authelia.nix
     ./vaultwarden.nix
     ./home-assistant.nix
+    ./mail.nix
     # Shared with holodeck until it's retired.
     ../mediaserver/recyclarr.nix
     ../mediaserver/monitoring.nix

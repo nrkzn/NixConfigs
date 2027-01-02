@@ -59,10 +59,14 @@ in {
           SSO_SCOPES = "email profile offline_access";
           SSO_PKCE = true;
 
-          # No mail server yet: inviting an address on the admin page sends
-          # nothing, but lets that address create its account on the login
-          # page. Set SMTP_* here (and SMTP_PASSWORD in the env file) for
-          # real invite mails and email 2FA.
+          # Mail goes to the local mailboxes (mail.nix), never out: invite
+          # people by their <user>@kozian.cloud address (the one Authelia
+          # has); the invite is in their webmail, http://10.1.1.3:8025.
+          SMTP_HOST = c.hostAddress;
+          SMTP_PORT = lab.mail.smtpPort;
+          SMTP_SECURITY = "off";
+          SMTP_FROM = "vault@${lab.domain}";
+          SMTP_FROM_NAME = "Vaultwarden";
         };
       };
     };

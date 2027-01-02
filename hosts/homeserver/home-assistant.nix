@@ -45,6 +45,7 @@ in {
           "default_config"
           "esphome"
           "jellyfin"
+          "smtp"
         ];
 
         # "Log in with Authelia" on HA's login page (christiaangoossens/
@@ -78,6 +79,21 @@ in {
               user = "users";
             };
           };
+
+          # `notify.mail` for automations: to admin's local mailbox (mail.nix),
+          # on the host's loopback (this container shares its network).
+          notify = [
+            {
+              platform = "smtp";
+              name = "mail";
+              server = "127.0.0.1";
+              port = lab.mail.smtpPort;
+              encryption = "none";
+              sender = "ha@${lab.domain}";
+              sender_name = "Home Assistant";
+              recipient = ["admin@${lab.domain}"];
+            }
+          ];
 
           # Keep automations, scripts and scenes made in the UI (they're
           # written to these files; the rest of configuration.yaml is Nix).

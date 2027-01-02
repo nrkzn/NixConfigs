@@ -196,11 +196,18 @@ in {
 
           storage.local.path = "/var/lib/authelia-main/db.sqlite3";
 
-          # No mail server: one-time codes (registering TOTP or a security key)
-          # are written to this file. Read them with
-          #   sudo nixos-container run auth -- tail /var/lib/authelia-main/notifications.txt
-          # Swap for notifier.smtp once there's a mail account for it.
-          notifier.filesystem.filename = "/var/lib/authelia-main/notifications.txt";
+          # One-time codes (registering TOTP or a security key) go to the
+          # user's local mailbox (mail.nix), webmail http://10.1.1.3:8025.
+          # No TLS (Postfix offers none); it's the container's own link to
+          # the host, never the LAN.
+          # No startup check, so Authelia doesn't fail if it boots first.
+          notifier.disable_startup_check = true;
+          notifier.smtp = {
+            address = "smtp://${c.hostAddress}:${toString lab.mail.smtpPort}";
+            sender = "Authelia <authelia@${lab.domain}>";
+            identifier = "auth.${lab.domain}";
+            disable_require_tls = true;
+          };
 
           # Put name, email and groups into the ID token too (Authelia only
           # puts them in userinfo by default); HA and the Jellyfin plugin read

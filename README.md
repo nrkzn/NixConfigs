@@ -503,6 +503,7 @@ has the overview.
 | Home Assistant | container `hass` (host network) | `:8123` | `ha.kozian.cloud` | HA login or "Authelia" |
 | Jellyfin | host | `:8096` | `watch.kozian.cloud` | Jellyfin login; web: SSO plugin |
 | Seerr | host | `:5055` | `holo.kozian.cloud` | behind Authelia |
+| Mail (Roundcube webmail) | host | `:8025` (SMTP `:25`) | **never** | Authelia user + password |
 | *arrs, Transmission, Grafana | host | their ports | **never** | LAN only |
 
 - **Why some apps aren't fully behind Authelia:** a forward-auth login page
@@ -600,15 +601,44 @@ tunnel until the migration below.
    `monitoring.nix` and `music-genres.*` from `hosts/mediaserver/` into
    `hosts/homeserver/` and drop the mediaserver host and its secrets.
 
+### Mail
+
+[hosts/homeserver/mail.nix](hosts/homeserver/mail.nix): a mailbox for every
+Authelia user (`<user>@kozian.cloud`), with the same login and password as
+Authelia. Webmail (Roundcube) at **http://10.1.1.3:8025**, LAN only; log in
+as `nako`, not the full address.
+
+- **Local only:** Postfix accepts mail from bridge, its containers and the
+  LAN, and only for existing mailboxes. It refuses every other address,
+  never sends anything out, and nothing reaches it from the internet.
+- **Users:** the mailboxes and their passwords are made from the
+  `authelia-users` secret (`mail-users.service`), so a new Authelia user gets
+  a mailbox on the next rebuild, and a password change applies to both.
+  `root@` and `postmaster@` go to `admin`.
+- **Already sending:** Authelia (2FA codes, to the user who asked), Vaultwarden
+  (invites: use the person's `@kozian.cloud` address), Grafana (alerts) and
+  Home Assistant (`notify.mail`, to admin).
+
+For anything set up in a web UI (Seerr, the *arrs' Connect → Email):
+
+| Setting | Value |
+|---|---|
+| SMTP server | `127.0.0.1` (apps on bridge), `10.1.1.3` (other LAN machines) |
+| Port | `25` |
+| Encryption / TLS | none |
+| Username, password | empty |
+| From | e.g. `seerr@kozian.cloud` |
+| To | a user's address, e.g. `admin@kozian.cloud` |
+
 ### Logging in with Authelia
 
 - **Two-factor:** the first 2FA-protected visit (Vaultwarden admin, HA)
-  asks you to register TOTP or a security key. There's no mail server,
-  so the confirmation code is written to a file:
-  `sudo nixos-container run auth -- tail /var/lib/authelia-main/notifications.txt`.
+  asks you to register TOTP or a security key. The confirmation code is
+  mailed to your local mailbox (see *Mail* above): http://10.1.1.3:8025.
 - **Vaultwarden:** open `https://vault.kozian.cloud/admin` (Authelia
-  login), invite people, then they create their account on the login page
-  (with "Use single sign-on" or email + master password). Signups are off.
+  login) and invite people by their `@kozian.cloud` address. The invite
+  lands in their webmail; they create their account from its link (with
+  "Use single sign-on" or email + master password). Signups are off.
 - **Jellyfin:** install the *SSO Authentication* plugin (9p4) from its
   repository, then add an OIDC provider named `authelia`: endpoint
   `https://auth.kozian.cloud`, client ID `jellyfin`, secret from

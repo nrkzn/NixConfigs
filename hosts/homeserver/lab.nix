@@ -40,4 +40,11 @@ rec {
 
   # Home Assistant shares the host's network (discovery needs the LAN).
   haPort = 8123;
+
+  # Local mail (mail.nix): SMTP in, a mailbox per user, webmail; nothing
+  # goes out.
+  mail = {
+    smtpPort = 25;
+    webPort = 8025;
+  };
 }
