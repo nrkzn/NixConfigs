@@ -27,7 +27,9 @@
   lmtpSocket = "/run/dovecot2/lmtp";
 in {
   # ---- Mailbox list and logins, from Authelia's users file ------------------
-  # passwd:    name:{ARGON2ID}<hash>   (Dovecot logins and mailboxes)
+  # passwd:    name@domain:{ARGON2ID}<hash>::::::   (Dovecot logins,
+  #            mailboxes; the empty userdb columns are filled by `fields`,
+  #            but Dovecot wants them present)
   # mailboxes: name@domain name        (which addresses Postfix accepts)
   systemd.tmpfiles.rules = [
     "d ${users} 0755 root root -"
@@ -49,7 +51,7 @@ in {
       src=${config.sops.secrets.authelia-users.path}
       active='.users | to_entries | .[] | select(.value.disabled != true)'
 
-      yq -r "$active | .key + \":{ARGON2ID}\" + .value.password" "$src" > ${users}/passwd.new
+      yq -r "$active | .key + \"@${domain}:{ARGON2ID}\" + .value.password + \"::::::\"" "$src" > ${users}/passwd.new
       yq -r "$active | .key + \"@${domain} \" + .key" "$src" > ${users}/mailboxes.new
 
       chown root:dovecot2 ${users}/passwd.new
@@ -124,8 +126,8 @@ in {
       listen = "127.0.0.1";
       ssl = "no";
       auth_allow_cleartext = true;
-      # "nako" and "nako@kozian.cloud" are the same user.
-      auth_username_format = "%{user | username | lower}";
+      # Users are full addresses (LMTP delivers to nako@kozian.cloud);
+      # Roundcube adds the domain when someone logs in as "nako".
 
       mail_uid = "vmail";
       mail_gid = "vmail";
