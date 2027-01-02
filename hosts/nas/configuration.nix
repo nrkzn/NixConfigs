@@ -5,11 +5,13 @@
   ...
 }: let
   # The homeserver (bridge) that mounts /data/mirror/media over NFS, and the
-  # uid/gid every file in the export gets (all_squash). Only a number here:
-  # cargo has no `media` user, and bridge's media services can write
-  # regardless of their own uid because the server squashes them to this one.
+  # uid/gid every file in the export gets (all_squash): bridge's `media`
+  # user (989) and `media` group (169, pinned by Nixarr). Only numbers here:
+  # cargo has neither, and bridge's media services can write regardless of
+  # their own uid because the server squashes them to this one.
   homeserverIp = "10.1.1.3";
-  mediaId = 989;
+  mediaUid = 989;
+  mediaGid = 169;
 in {
   # LincPlus LincStation N2: Intel N100, 16 GB RAM, 128 GB eMMC (system
   # disk), 4x M.2 NVMe (PCIe 3.0 x1), 2x 2.5" SATA SSD bays, 1x 10GbE
@@ -224,7 +226,7 @@ in {
       chmod 0700 /data/mirror/backups
       # Owned by the homeserver's `media` uid/gid; the export squashes every
       # client user to it (see below).
-      chown ${toString mediaId}:${toString mediaId} /data/mirror/media
+      chown ${toString mediaUid}:${toString mediaGid} /data/mirror/media
       chmod 0775 /data/mirror/media
     '';
   };
@@ -243,7 +245,7 @@ in {
     server = {
       enable = true;
       exports = ''
-        /data/mirror/media ${homeserverIp}(rw,sync,no_subtree_check,all_squash,anonuid=${toString mediaId},anongid=${toString mediaId})
+        /data/mirror/media ${homeserverIp}(rw,sync,no_subtree_check,all_squash,anonuid=${toString mediaUid},anongid=${toString mediaGid})
       '';
     };
     settings.nfsd = {
